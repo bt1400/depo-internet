@@ -1,16 +1,25 @@
-<!DOCTYPE html>          <!-- BAŞI -->
+<!DOCTYPE html>
 <html lang="tr">
 <head>
   <meta charset="UTF-8">
-  <title>Talya Hafriyat</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Talya Hafriyat - Müşteri Portalı</title>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 24px; background: #f4f5f7; color: #1F2937; }
+    .kart { background: #fff; border-radius: 16px; padding: 20px; max-width: 520px; margin: 0 auto; box-shadow: 0 2px 10px rgba(0,0,0,.08); }
+    h1 { font-size: 20px; margin-bottom: 12px; }
+    #durum { font-size: 13px; color: #6B7280; margin-bottom: 12px; }
+    #veri { white-space: pre-wrap; font-size: 15px; line-height: 1.5; }
+  </style>
 </head>
 <body>
+  <div class="kart">
+    <h1>Talya Hafriyat</h1>
+    <div id="durum">Yükleniyor...</div>
+    <div id="veri"></div>
+  </div>
 
-  <!-- Sayfada görünecek içerikler burada -->
-  <h1>Talya Hafriyat - Müşteri Portalı</h1>
-  <div id="bakiye">Yükleniyor...</div>
-
-  <!-- ★ FIREBASE KODUNU TAM BURAYA, </body> ÜSTÜNE EKLE ★ -->
+  <!-- Firebase kodu: </body> etiketinin hemen üstünde -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
     import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
@@ -27,21 +36,22 @@
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
 
-    // Örnek: dinlenecek belge yolu
-    const docRef = doc(db, "users", "SENIN_UID", "data", "ana");
+    // Uygulamanın yazdığı belge yoluyla AYNI olmalı
+    const docRef = doc(db, "users", "BURAYA_UID", "data", "ana");
 
     onSnapshot(docRef, (snap) => {
+      const durum = document.getElementById("durum");
+      const veri = document.getElementById("veri");
       if (snap.exists()) {
-        const veri = snap.data();
-        // Burada HTML'e yazdır:
-        document.getElementById("bakiye").innerText =
-          "Güncel veri: " + (veri.data ?? "boş");
+        durum.textContent = "Güncel veri (canlı)";
+        veri.textContent = JSON.stringify(snap.data(), null, 2);
       } else {
-        document.getElementById("bakiye").innerText = "Kayıt yok";
+        durum.textContent = "Kayıt bulunamadı";
+        veri.textContent = "";
       }
+    }, (hata) => {
+      document.getElementById("durum").textContent = "Hata: " + hata.code;
     });
   </script>
-  <!-- ★ FIREBASE KODU BİTTİ ★ -->
-
 </body>
-</html>          <!-- SONU -->
+</html>
