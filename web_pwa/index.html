@@ -1,57 +1,15 @@
 <!DOCTYPE html>
 <html lang="tr">
 <head>
+  <base href="$FLUTTER_BASE_HREF">
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Talya Hafriyat - Müşteri Portalı</title>
-  <style>
-    body { font-family: Arial, sans-serif; padding: 24px; background: #f4f5f7; color: #1F2937; }
-    .kart { background: #fff; border-radius: 16px; padding: 20px; max-width: 520px; margin: 0 auto; box-shadow: 0 2px 10px rgba(0,0,0,.08); }
-    h1 { font-size: 20px; margin-bottom: 12px; }
-    #durum { font-size: 13px; color: #6B7280; margin-bottom: 12px; }
-    #veri { white-space: pre-wrap; font-size: 15px; line-height: 1.5; }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="manifest" href="manifest.json">
+  <title>Talya Hafriyat - İş Takip</title>
 </head>
 <body>
-  <div class="kart">
-    <h1>Talya Hafriyat</h1>
-    <div id="durum">Yükleniyor...</div>
-    <div id="veri"></div>
-  </div>
-
-  <!-- Firebase kodu: </body> etiketinin hemen üstünde -->
-  <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-    import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
-
-    const firebaseConfig = {
-      apiKey: "AIzaSyD4JVW6rvPiJP-Z-XXsW6_hBBtJuM0FdWg",
-      authDomain: "talya-hafriyat-9edba.firebaseapp.com",
-      projectId: "talya-hafriyat-9edba",
-      storageBucket: "talya-hafriyat-9edba.firebasestorage.app",
-      messagingSenderId: "198035853354",
-      appId: "1:198035853354:web:c671a0e525d5b7e4a83353"
-    };
-
-    const app = initializeApp(firebaseConfig);
-    const db = getFirestore(app);
-
-    // Uygulamanın yazdığı belge yoluyla AYNI olmalı
-    const docRef = doc(db, "users", "BURAYA_UID", "data", "ana");
-
-    onSnapshot(docRef, (snap) => {
-      const durum = document.getElementById("durum");
-      const veri = document.getElementById("veri");
-      if (snap.exists()) {
-        durum.textContent = "Güncel veri (canlı)";
-        veri.textContent = JSON.stringify(snap.data(), null, 2);
-      } else {
-        durum.textContent = "Kayıt bulunamadı";
-        veri.textContent = "";
-      }
-    }, (hata) => {
-      document.getElementById("durum").textContent = "Hata: " + hata.code;
-    });
-  </script>
+  <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
