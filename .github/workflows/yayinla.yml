@@ -1,0 +1,36 @@
+name: Web Yayinla
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.35.x'
+          channel: stable
+          cache: true
+      - name: Derle
+        run: |
+          flutter create --platforms=web --project-name dosya_programi build_web
+          cp pubspec_web.yaml build_web/pubspec.yaml
+          printf '\ndependency_overrides:\n  image: 4.5.4\n' >> build_web/pubspec.yaml
+          rm -rf build_web/lib
+          cp -r lib build_web/lib
+          cp platform_web/*.dart build_web/lib/
+          cp native_web/native.dart build_web/lib/native.dart
+          cp -r assets build_web/assets
+          cp -r web_pwa/. build_web/web/
+          cd build_web
+          flutter pub add firebase_core firebase_auth cloud_firestore
+          flutter build web --release
+      - name: Yayinla
+        env:
+          ANAHTAR: ${{ secrets.FIREBASE_ANAHTAR }}
+        run: |
+          echo "$ANAHTAR" > "$RUNNER_TEMP/anahtar.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/anahtar.json"
+          npx --yes firebase-tools@14 deploy --only hosting --project talya-hafriyat-9edba
