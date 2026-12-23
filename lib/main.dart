@@ -11,7 +11,6 @@ import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'native.dart';
 import 'platform.dart';
-import 'sync.dart';
 
 typedef R = Map<String, String>;
 
@@ -362,7 +361,6 @@ class Store extends ChangeNotifier {
     notifyListeners();
     planlaBildirim();
     saveStateRaw(export());
-    Sync.kaydet(export());
   }
 
   Future<void> loadFrom(String asset) async {
@@ -589,10 +587,11 @@ class Store extends ChangeNotifier {
   String mCat(String name) => mKat[norm(name)] ?? '';
 
   // Alacak yaşlandırma (en eski işten başlayarak ödeme düşülür): 0-30, 31-90, 91-180, 180+ gün
-  List<double> get aging {
+  List<double> get aging => agingOf(isler);
+  List<double> agingOf(List<R> src) {
     final b = [0.0, 0.0, 0.0, 0.0];
     final byC = <String, List<R>>{};
-    for (final r in isler) {
+    for (final r in src) {
       (byC[norm(r['musteri'] ?? '')] ??= []).add(r);
     }
     byC.forEach((k, l) {
@@ -753,7 +752,7 @@ class _DonutPainter extends CustomPainter {
   void paint(Canvas canvas, Size s) {
     const full = 6.283185307179586;
     final tot = v.fold(0.0, (a, b) => a + b);
-    final w = s.shortestSide * 0.2;
+    final w = s.shortestSide * 0.18;
     final rect = Rect.fromLTWH(w / 2, w / 2, s.width - w, s.height - w);
     final p = Paint()
       ..style = PaintingStyle.stroke
@@ -777,42 +776,44 @@ class _DonutPainter extends CustomPainter {
 
 class DonutBox extends StatelessWidget {
   final String title, center, sub;
+  final String? subtitle;
   final List<String> labels;
   final List<double> values;
   final List<Color> colors;
   final bool compact;
   final VoidCallback? onTap;
-  const DonutBox({super.key, required this.title, required this.center, required this.sub, required this.labels, required this.values, required this.colors, this.compact = false, this.onTap});
+  const DonutBox({super.key, required this.title, this.subtitle, required this.center, required this.sub, required this.labels, required this.values, required this.colors, this.compact = false, this.onTap});
+
+  Widget _ring(double t, BuildContext c) => Stack(alignment: Alignment.center, children: [
+        Positioned.fill(child: CustomPaint(painter: _DonutPainter(values, colors, t, lineC(c)))),
+        FractionallySizedBox(
+          widthFactor: .6,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            FittedBox(fit: BoxFit.scaleDown, child: Text(center, style: TextStyle(fontWeight: FontWeight.w800, fontSize: compact ? 20 : 19))),
+            FittedBox(fit: BoxFit.scaleDown, child: Text(sub, style: const TextStyle(fontSize: 10.5, color: grey))),
+          ]),
+        ),
+      ]);
+
   @override
   Widget build(BuildContext context) {
-    final size = compact ? 104.0 : 124.0;
     final ring = TweenAnimationBuilder<double>(
       tween: Tween<double>(begin: 0, end: 1),
       duration: const Duration(milliseconds: 1100),
       curve: Curves.easeOutCubic,
-      builder: (c, t, _) => SizedBox(
-        width: size,
-        height: size,
-        child: Stack(alignment: Alignment.center, children: [
-          CustomPaint(size: Size.square(size), painter: _DonutPainter(values, colors, t, lineC(c))),
-          SizedBox(
-              width: size * .56,
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                FittedBox(fit: BoxFit.scaleDown, child: Text(center, style: TextStyle(fontWeight: FontWeight.w800, fontSize: compact ? 14 : 17))),
-                Text(sub, style: TextStyle(fontSize: compact ? 9 : 10, color: grey)),
-              ])),
-        ]),
-      ),
+      builder: (c, t, _) => compact
+          ? Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 200), child: AspectRatio(aspectRatio: 1, child: _ring(t, c))))
+          : SizedBox(width: 150, height: 150, child: _ring(t, c)),
     );
     final legend = Column(children: [
       for (var i = 0; i < labels.length; i++)
         Padding(
-          padding: EdgeInsets.symmetric(vertical: compact ? 2 : 3),
+          padding: EdgeInsets.symmetric(vertical: compact ? 2.5 : 3.5),
           child: Row(children: [
-            Container(width: compact ? 8 : 10, height: compact ? 8 : 10, decoration: BoxDecoration(color: colors[i % colors.length], shape: BoxShape.circle)),
+            Container(width: compact ? 9 : 10, height: compact ? 9 : 10, decoration: BoxDecoration(color: colors[i % colors.length], shape: BoxShape.circle)),
             SizedBox(width: compact ? 6 : 8),
-            Expanded(child: Text(labels[i], maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: compact ? 11.5 : 12.5))),
-            Text(tl(values[i]), style: TextStyle(fontWeight: FontWeight.w700, fontSize: compact ? 11 : 12.5)),
+            Expanded(child: Text(labels[i], maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: compact ? 12 : 13))),
+            Text(tl(values[i]), style: TextStyle(fontWeight: FontWeight.w700, fontSize: compact ? 11.5 : 13)),
           ]),
         ),
     ]);
@@ -821,13 +822,26 @@ class DonutBox extends StatelessWidget {
       pad: EdgeInsets.all(compact ? 12 : 14),
       bottom: compact ? 0 : 10,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(title, maxLines: compact ? 2 : 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, fontSize: compact ? 13 : 14)),
+        Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, fontSize: compact ? 13.5 : 14.5)),
+        if (subtitle != null) Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: grey)),
         const SizedBox(height: 10),
-        if (compact) ...[Center(child: ring), const SizedBox(height: 10), legend] else Row(children: [ring, const SizedBox(width: 14), Expanded(child: legend)]),
+        if (compact) ...[ring, const SizedBox(height: 10), legend] else Row(children: [ring, const SizedBox(width: 16), Expanded(child: legend)]),
       ]),
     );
   }
 }
+
+// Seçili yıl + ay'ın okunaklı adı: "2026 · Eylül", "2026", "Tüm yıllar · Eylül"
+String donemAdi(int m) => '${ayF.yil == 0 ? 'Tüm yıllar' : ayF.yil}${m == 0 ? '' : ' · ${aylar[m]}'}';
+
+// Belirli yıl (0 = hepsi) ve ay (0 = hepsi) kayıtları
+List<R> donemListe(List<R> l, int y, int m) => l.where((r) {
+      final t = r['tarih'] ?? '';
+      if (t.length < 7) return false;
+      if (y != 0 && !t.startsWith('$y')) return false;
+      if (m != 0 && mon(r) != m) return false;
+      return true;
+    }).toList();
 
 // ============================ IŞIK EFEKTLERİ ============================
 // Işıklı, dönen çerçeve (Özet ekranındaki marka bandında kullanılır)
@@ -954,7 +968,7 @@ class _EdgePainter extends CustomPainter {
 }
 
 // Özet ekranının üstündeki marka bandı (logo + firma + tarih)
-Widget brandBand(BuildContext c, double kalan) {
+Widget brandBand(BuildContext c, double kalan, String donem) {
   final d = DateTime.now();
   const gunler = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
   final f = (S.ayar['firma'] ?? '').toString().trim();
@@ -990,11 +1004,16 @@ Widget brandBand(BuildContext c, double kalan) {
         const SizedBox(width: 14),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(d.hour < 6 ? 'İyi geceler' : (d.hour < 12 ? 'Günaydın' : (d.hour < 18 ? 'İyi günler' : 'İyi akşamlar')), style: TextStyle(color: amber.withAlpha(230), fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: .4)),
             Text(firma, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 19, letterSpacing: .8)),
             const SizedBox(height: 2),
             Text('${d.day} ${aylar[d.month]} ${d.year} · ${gunler[d.weekday - 1]}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
             const SizedBox(height: 10),
-            Wrap(spacing: 6, runSpacing: 6, children: [chip(Icons.agriculture, 'Bugün $bugun iş'), chip(Icons.hourglass_bottom, 'Alacak ${tl(kalan)}')]),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              chip(Icons.calendar_month, donem),
+              if (bugun > 0) chip(Icons.agriculture, 'Bugün $bugun iş'),
+              if (kalan > 0.5) chip(Icons.hourglass_bottom, 'Alacak ${tl(kalan)}') else chip(Icons.check_circle_outline, 'Alacak yok'),
+            ]),
           ]),
         ),
       ]),
@@ -1009,14 +1028,7 @@ Future<void> main() async {
   await S.load();
   await Nat.init();
   planlaBildirim();
-  await Sync.init();
-  runApp(GirisKapisi(
-    girildi: () => Sync.dinle(S.export, (r) {
-      S._parse(r);
-      S.commit();
-    }),
-    child: const App(),
-  ));
+  runApp(const App());
 }
 
 class App extends StatelessWidget {
@@ -1270,7 +1282,23 @@ class StatCard extends StatelessWidget {
   final String label, value;
   final Color? color;
   final IconData? icon;
-  const StatCard(this.label, this.value, {super.key, this.color, this.icon});
+  final double? trend; // önceki döneme göre % değişim (null: gösterme)
+  final bool upGood; // artış iyi mi? (gider için false)
+  final String trendLabel;
+  const StatCard(this.label, this.value, {super.key, this.color, this.icon, this.trend, this.upGood = true, this.trendLabel = ''});
+
+  Widget _trend() {
+    final t = trend!;
+    if (t.abs() < 0.5) return Text('≈ aynı · $trendLabel', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10.5, color: grey));
+    final c = ((t >= 0) == upGood) ? green : red;
+    final pct = t.abs() >= 1000 ? '999+' : t.abs().round().toString();
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(t >= 0 ? Icons.arrow_upward : Icons.arrow_downward, size: 12, color: c),
+      const SizedBox(width: 2),
+      Flexible(child: Text('%$pct $trendLabel', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10.5, color: c, fontWeight: FontWeight.w600))),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(14),
@@ -1283,6 +1311,7 @@ class StatCard extends StatelessWidget {
           ]),
           const SizedBox(height: 6),
           FittedBox(fit: BoxFit.scaleDown, child: AnimVal(value, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: color))),
+          if (trend != null) Padding(padding: const EdgeInsets.only(top: 3), child: _trend()),
         ]),
       );
 }
@@ -1295,6 +1324,7 @@ Widget two(String a, String b, {Color? ac, Color? bc}) => Column(mainAxisSize: M
 Widget secTitle(String t, {Widget? trailing}) => Padding(
       padding: const EdgeInsets.fromLTRB(4, 14, 4, 8),
       child: Row(children: [
+        Container(width: 3, height: 13, margin: const EdgeInsets.only(right: 8), decoration: BoxDecoration(color: amber, borderRadius: BorderRadius.circular(2))),
         Expanded(child: Text(t.toUpperCase(), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: .6, color: grey))),
         if (trailing != null) trailing,
       ]),
@@ -3223,6 +3253,7 @@ class OzetTab extends StatelessWidget {
     final b = List.generate(12, (i) => sum(S.isler.where((r) => mon(r) == i + 1 && (r['tarih'] ?? '').startsWith(yy)), borc));
     final g = List.generate(12, (i) => sum(S.giderler.where((r) => mon(r) == i + 1 && (r['tarih'] ?? '').startsWith(yy)), (r) => toD(r['tutar'])));
     final mx = [...b, ...g].fold(0.0, (a, v) => v > a ? v : a);
+    final sec = ayF.value; // 0 = tüm aylar
     Widget bar(double v, Color c) => TweenAnimationBuilder<double>(
         tween: Tween<double>(begin: 0, end: mx == 0 ? 0.0 : 100 * v / mx),
         duration: const Duration(milliseconds: 800),
@@ -3242,9 +3273,9 @@ class OzetTab extends StatelessWidget {
           for (var i = 0; i < 12; i++)
             Expanded(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                SizedBox(height: 100, child: Row(crossAxisAlignment: CrossAxisAlignment.end, mainAxisAlignment: MainAxisAlignment.center, children: [bar(b[i], blue), const SizedBox(width: 2), bar(g[i], red)])),
+                SizedBox(height: 100, child: Row(crossAxisAlignment: CrossAxisAlignment.end, mainAxisAlignment: MainAxisAlignment.center, children: [bar(b[i], sec == 0 || sec == i + 1 ? blue : blue.withAlpha(90)), const SizedBox(width: 2), bar(g[i], sec == 0 || sec == i + 1 ? red : red.withAlpha(90))])),
                 const SizedBox(height: 4),
-                Text(aylar[i + 1].substring(0, 3), style: const TextStyle(fontSize: 9, color: grey)),
+                Text(aylar[i + 1].substring(0, 3), style: TextStyle(fontSize: 9, color: sec == i + 1 ? amber : grey, fontWeight: sec == i + 1 ? FontWeight.w800 : FontWeight.normal)),
               ]),
             ),
         ]),
@@ -3340,6 +3371,9 @@ class OzetTab extends StatelessWidget {
         final js = S.byMonth(S.isler, m);
         final borcT = sum(js, borc), alinan = sum(js, (r) => toD(r['alinan']));
         final kalanAll = sum(S.isler, borc) - sum(S.isler, (r) => toD(r['alinan']));
+        final kalanD = borcT - alinan; // seçili yıl/ay için müşterilerde kalan
+        final donem = donemAdi(m);
+        final chartYil = ayF.yil == 0 ? S.year : '${ayF.yil}';
         final gider = sum(S.byMonth(S.giderler, m), (r) => toD(r['tutar']));
         final yakitOdT = sum(S.byMonth(S.giderler, m).where(yakitOde), (r) => toD(r['tutar']));
         final yakitL = sum(S.byMonth(S.mazot, m).where((r) => r['tur'] != 'giren'), (r) => toD(r['litre']));
@@ -3347,7 +3381,38 @@ class OzetTab extends StatelessWidget {
         final kdvT = sum(js, kdvTutar);
         final net = borcT - kdvT - gider, kasa = alinan - gider;
         final ms = S.makinaStat(m).where((s) => s.active).toList();
-        final borclu = (S.cust.values.where((s) => s.kalan > 0.5).toList()..sort((a, b) => b.kalan.compareTo(a.kalan))).take(5).toList();
+        // Seçili yıl/ay içindeki işlerden müşteri bazında kalan borç
+        final borcMap = <String, CStat>{};
+        for (final r in js) {
+          final k = norm(r['musteri'] ?? '');
+          final nm = S.cust[k]?.name ?? ((r['musteri'] ?? '').trim().isEmpty ? 'Belirsiz' : r['musteri']!.trim());
+          final cs = borcMap.putIfAbsent(k, () => CStat(nm));
+          cs.borc += borc(r);
+          cs.alinan += toD(r['alinan']);
+        }
+        final borclu = (borcMap.values.where((s) => s.kalan > 0.5).toList()..sort((a, b) => b.kalan.compareTo(a.kalan))).take(5).toList();
+        // Önceki döneme göre değişim (yıl seçiliyse): yıl görünümünde geçen yıl, ay görünümünde önceki ay
+        final yy = ayF.yil;
+        int? py, pm;
+        if (yy != 0) {
+          if (m == 0) {
+            py = yy - 1;
+            pm = 0;
+          } else if (m == 1) {
+            py = yy - 1;
+            pm = 12;
+          } else {
+            py = yy;
+            pm = m - 1;
+          }
+        }
+        final pj = py == null ? <R>[] : donemListe(S.isler, py, pm!);
+        final pg = py == null ? <R>[] : donemListe(S.giderler, py, pm!);
+        final hasPrev = pj.isNotEmpty || pg.isNotEmpty;
+        final pBorc = sum(pj, borc), pAl = sum(pj, (r) => toD(r['alinan'])), pGid = sum(pg, (r) => toD(r['tutar']));
+        final pNet = pBorc - sum(pj, kdvTutar) - pGid;
+        double? chg(double now, double before) => (!hasPrev || before.abs() < 1) ? null : (now - before) / before.abs() * 100;
+        final trLbl = m == 0 ? 'geçen yıla göre' : 'önceki aya göre';
         final kalemMap = <String, double>{};
         for (final r in S.byMonth(S.giderler, m)) {
           final k = (r['kalem'] ?? '').trim().isEmpty ? 'Diğer' : (r['kalem'] ?? '').trim();
@@ -3361,7 +3426,8 @@ class OzetTab extends StatelessWidget {
           dgVals.add(kalemSrt.skip(5).fold(0.0, (a, e) => a + e.value));
         }
         Widget donutTahsilat(bool cp) => DonutBox(
-            title: 'Tahsilat durumu (${aylar[m]})',
+            title: 'Tahsilat durumu',
+            subtitle: donem,
             center: '%${borcT > 0 ? (alinan / borcT * 100).round() : 0}',
             sub: 'tahsil edildi',
             labels: const ['Alınan', 'Kalan'],
@@ -3370,7 +3436,8 @@ class OzetTab extends StatelessWidget {
             compact: cp,
             onTap: () => push(c, const TahsilatPage()));
         Widget donutGider(bool cp) => DonutBox(
-            title: 'Gider dağılımı (${aylar[m]})',
+            title: 'Gider dağılımı',
+            subtitle: donem,
             center: tl(gider),
             sub: 'toplam',
             labels: dgLabels,
@@ -3395,22 +3462,23 @@ class OzetTab extends StatelessWidget {
             ),
           ]),
           body: ListView(padding: const EdgeInsets.all(12), children: [
-            brandBand(c, kalanAll),
+            brandBand(c, kalanD, donem),
             bakimBanner(),
             alacakBanner(),
             uyariBannerlari(),
             GridView(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: (MediaQuery.of(c).size.width ~/ 320).clamp(2, 6), mainAxisSpacing: 10, crossAxisSpacing: 10, mainAxisExtent: 100),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: (MediaQuery.of(c).size.width ~/ 320).clamp(2, 6), mainAxisSpacing: 10, crossAxisSpacing: 10, mainAxisExtent: 118),
               children: [
-                StatCard('Toplam iş (borç)', tl(borcT), icon: Icons.work_outline),
-                StatCard('Alınan', tl(alinan), color: green, icon: Icons.south_west),
-                StatCard('Müşterilerde kalan (tüm zamanlar)', tl(kalanAll), color: red, icon: Icons.hourglass_bottom),
-                StatCard('Depoda mazot', '${f2(S.depo)} L', icon: Icons.local_gas_station),
-                StatCard('Giderler', tl(gider), color: red, icon: Icons.receipt_long),
-                StatCard('Net kâr (iş – gider)', tl(net), color: signC(net), icon: Icons.trending_up),
+                StatCard('Toplam iş (borç)', tl(borcT), icon: Icons.work_outline, trend: chg(borcT, pBorc), trendLabel: trLbl),
+                StatCard('Alınan', tl(alinan), color: green, icon: Icons.south_west, trend: chg(alinan, pAl), trendLabel: trLbl),
+                StatCard('Müşterilerde kalan ($donem)', tl(kalanD), color: red, icon: Icons.hourglass_bottom),
+                StatCard('Toplam alacak (tüm zamanlar)', tl(kalanAll), color: red, icon: Icons.account_balance),
+                StatCard('Giderler', tl(gider), color: red, icon: Icons.receipt_long, trend: chg(gider, pGid), upGood: false, trendLabel: trLbl),
+                StatCard('Net kâr (iş – gider)', tl(net), color: signC(net), icon: Icons.trending_up, trend: chg(net, pNet), trendLabel: trLbl),
                 StatCard('Kasa (alınan – gider)', tl(kasa), color: signC(kasa), icon: Icons.account_balance_wallet_outlined),
+                StatCard('Depoda mazot (şu an)', '${f2(S.depo)} L', icon: Icons.local_gas_station),
               ],
             ),
             const SizedBox(height: 10),
@@ -3487,11 +3555,11 @@ class OzetTab extends StatelessWidget {
                           if (e[1] == 'm') {
                             exportSheet(c, 'Müşteri raporu', repMusteriSel, scopes: const ['Tüm müşteriler', 'Sadece borçlular'], selLabel: 'Müşteri / kategori seç', selOptions: musteriSelOpts, musteri: true);
                           } else if (e[1] == 'g') {
-                            exportSheet(c, 'Gider raporu (${aylar[m]})', (sc, sel) => repGider(m, sel), selLabel: 'Kalem / kategori seç', selOptions: giderSelOpts);
+                            exportSheet(c, 'Gider raporu ($donem)', (sc, sel) => repGider(m, sel), selLabel: 'Kalem / kategori seç', selOptions: giderSelOpts);
                           } else if (e[1] == 'k') {
-                            exportSheet(c, 'Makina raporu (${aylar[m]})', (sc, sel) => repMakina(m, sel), selLabel: 'Makina seç (birden fazla seçilebilir)', selOptions: () => [...S.makinalar], multi: true);
+                            exportSheet(c, 'Makina raporu ($donem)', (sc, sel) => repMakina(m, sel), selLabel: 'Makina seç (birden fazla seçilebilir)', selOptions: () => [...S.makinalar], multi: true);
                           } else {
-                            exportSheet(c, 'Aylık yönetim özeti (${aylar[m]})', (sc, sel) => repAylik(m));
+                            exportSheet(c, 'Aylık yönetim özeti ($donem)', (sc, sel) => repAylik(m));
                           }
                         },
                         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(e[2] as IconData, size: 20), const SizedBox(height: 4), Text(e[0] as String, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12))]),
@@ -3500,16 +3568,16 @@ class OzetTab extends StatelessWidget {
                   ),
               ]),
             ),
-            secTitle('Aylık görünüm'),
+            secTitle('Aylık görünüm · $chartYil'),
             _chart(),
-            secTitle('Aylık tahsilat (müşterilerden alınan)'),
+            secTitle('Aylık tahsilat · $chartYil'),
             _tahsilatAylik(c),
-            secTitle('KDV tutarı (aylık / yıllık)'),
+            secTitle('KDV tutarı · ${ayF.yil == 0 ? 'Tüm yıllar' : '${ayF.yil}'}'),
             _kdvAylik(),
-            secTitle('Alacak yaşlandırma'),
-            agingCard(),
-            secTitle('En çok borçlu 5 müşteri'),
-            if (borclu.isEmpty) const Box(child: Text('Borçlu müşteri yok 🎉')),
+            secTitle('Alacak yaşlandırma · $donem'),
+            agingCard(S.agingOf(js)),
+            secTitle('En çok borçlu 5 müşteri · $donem'),
+            if (borclu.isEmpty) const Box(child: Text('Bu dönemde borçlu müşteri yok 🎉')),
             for (final s in borclu)
               Box(
                 pad: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -3537,7 +3605,7 @@ class OzetTab extends StatelessWidget {
                   Text(tl(S.topTutar(S.top5[i])), style: const TextStyle(fontWeight: FontWeight.w700)),
                 ]),
               ),
-            secTitle('Makina analizi'),
+            secTitle('Makina analizi · $donem'),
             Box(
               pad: EdgeInsets.zero,
               child: SingleChildScrollView(
@@ -4392,8 +4460,8 @@ Widget alacakBanner() {
           ));
 }
 
-Widget agingCard() {
-  final a = S.aging;
+Widget agingCard([List<double>? data]) {
+  final a = data ?? S.aging;
   final tot = a.fold<double>(0.0, (x, y) => x + y);
   const labels = ['0–30 gün', '31–90 gün', '91–180 gün', '180+ gün'];
   const cols = [green, blue, orange, red];
