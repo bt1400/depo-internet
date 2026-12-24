@@ -135,6 +135,12 @@ const gunUzun = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumar
 
 String dstr(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+class PriceInfo {
+  final double price;
+  final String aciklama;
+  const PriceInfo(this.price, this.aciklama);
+}
+
 class CStat {
   final String name;
   double borc = 0, alinan = 0, yil = 0;
@@ -355,6 +361,7 @@ class Store extends ChangeNotifier {
   String export() => jsonEncode({'isler': isler, 'giderler': giderler, 'mazot': mazot, 'musteriler': musteriler, 'makinalar': makinalar, 'bakim': bakim, 'telefon': telefon, 'foto': foto, 'ayar': ayar, 'gkat': gKat, 'mkat': mKat, 'renk': renk, 'gkatl': gKatList, 'mkatl': mKatList, 'isfoto': isFoto, 'personel': personel, 'puantaj': puantaj, 'puantur': puanTur, 'cek': cek, 'belge': belge, 'avans': avans, 'soz': soz});
   void commit() {
     _cs = null;
+    _csYear = {};
     _top = null;
     _pf = null;
     _avgYc = null;
@@ -480,6 +487,62 @@ class Store extends ChangeNotifier {
       if (t.length >= 4 && t.substring(0, 4).compareTo(best) > 0) best = t.substring(0, 4);
     }
     return best.isEmpty ? y : best;
+  }
+
+  // Seçili yıl (0 = tüm yıllar) ve ay (0 = tüm aylar) için ortalama litre fiyatı:
+  // dönemde hem yakıt ödemesi hem alınan litre varsa o dönemin fiyatı; yoksa yıl, o da yoksa genel ortalama.
+  PriceInfo avgPricePeriod(int y, int m) {
+    final pay = sum(donemListe(giderler, y, m).where(yakitOde), (r) => toD(r['tutar']));
+    final lit = sum(donemListe(mazot, y, m).where((r) => r['tur'] != 'giren'), (r) => toD(r['litre']));
+    final ad = '${y == 0 ? 'Tüm yıllar' : y}${m == 0 ? '' : ' · ${aylar[m]}'}';
+    if (pay > 0 && lit > 0) return PriceInfo(pay / lit, '$ad dönemindeki petrol/mazot ödemeleri ÷ alınan litre');
+    final yp = y == 0 ? avgPrice : avgPriceYear(y);
+    if (m != 0) return PriceInfo(yp, '$ad ayında ödeme veya alım kaydı olmadığı için ${y == 0 ? 'genel' : '$y yılı'} ortalaması gösteriliyor');
+    return PriceInfo(yp, '${y == 0 ? 'tüm zamanların' : '$y yılının'} ortalaması (ödeme/alım kaydı yetersiz)');
+  }
+
+  // Müşteri istatistikleri, yalnızca seçili yılın işleriyle (y = 0: tüm yıllar)
+  Map<int, Map<String, CStat>> _csYear = {};
+  Map<String, CStat> custOf(int y) {
+    if (y == 0) return cust;
+    final hit = _csYear[y];
+    if (hit != null) return hit;
+    final m = <String, CStat>{};
+    for (final n in musteriler) {
+      m[norm(n)] = CStat(n);
+    }
+    final byC = <String, List<R>>{};
+    for (final r in isler) {
+      final k = norm(r['musteri'] ?? '');
+      m.putIfAbsent(k, () => CStat((r['musteri'] ?? '').trim().isEmpty ? 'Belirsiz' : r['musteri']!.trim()));
+      if (yr(r) != y) continue;
+      (byC[k] ??= []).add(r);
+    }
+    byC.forEach((k, l) {
+      final st = m[k]!;
+      l.sort(cmpDate);
+      for (final r in l) {
+        final b = borc(r);
+        st.borc += b;
+        st.alinan += toD(r['alinan']);
+        if (b > 0) st.n++;
+        final t = r['tarih'] ?? '';
+        if (t.isNotEmpty && (st.last == null || t.compareTo(st.last!) > 0)) st.last = t;
+        st.yil += b;
+      }
+      double cum = 0;
+      for (final r in l) {
+        final b = borc(r);
+        if (b > 0) {
+          cum += b;
+          if (cum > st.alinan + 0.5) {
+            st.oldest = r['tarih'];
+            break;
+          }
+        }
+      }
+    });
+    return _csYear[y] = m;
   }
 
   // Müşteri istatistikleri: borç, alınan, durum, en eski ödenmemiş iş (FIFO)
@@ -1348,6 +1411,30 @@ Widget agePill(CStat s) {
   final d = daysSince(s.oldest);
   final col = d >= S.alacakGun ? red : (d > 60 ? orange : grey);
   return Pill('En eski ödenmemiş iş: ${dshow(s.oldest)} · $d gün', col);
+}
+
+class YilDrop extends StatelessWidget {
+  const YilDrop({super.key});
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<int>(
+      valueListenable: ayF,
+      builder: (_, v, __) => Container(
+            margin: const EdgeInsets.only(right: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<int>(
+                dropdownColor: Colors.white,
+                value: ayF.yil,
+                style: const TextStyle(color: Colors.black87, fontSize: 14, fontWeight: FontWeight.w600),
+                items: [
+                  const DropdownMenuItem(value: 0, child: Text('Tüm yıllar')),
+                  for (final y in AyDrop.yillar()) DropdownMenuItem(value: y, child: Text('$y')),
+                ],
+                onChanged: (x) => ayF.yil = x ?? 0,
+              ),
+            ),
+          ));
 }
 
 class AyDrop extends StatelessWidget {
@@ -2523,8 +2610,8 @@ class IslerTab extends StatelessWidget {
   Widget build(BuildContext context) => GroupView(cfg);
 }
 
-Widget musteriCard(BuildContext c, String name, {String? sub}) {
-  final s = S.cust[norm(name)] ?? CStat(name);
+Widget musteriCard(BuildContext c, String name, {String? sub, CStat? stat}) {
+  final s = stat ?? S.cust[norm(name)] ?? CStat(name);
   final rk = S.rank(name);
   final d = s.durum;
   return Box(
@@ -2546,6 +2633,18 @@ Widget musteriCard(BuildContext c, String name, {String? sub}) {
           Text(sub ?? 'Borç ${tl(s.borc)} · Alınan ${tl(s.alinan)}', style: const TextStyle(fontSize: 12, color: grey)),
           const SizedBox(height: 4),
           Wrap(spacing: 6, runSpacing: 4, children: [Pill(durumAd[d]!, durumRenk[d]!), agePill(s)]),
+          if (s.borc > 0) ...[
+            const SizedBox(height: 7),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: TweenAnimationBuilder<double>(
+                tween: Tween<double>(begin: 0, end: (s.alinan / s.borc).clamp(0.0, 1.0).toDouble()),
+                duration: const Duration(milliseconds: 700),
+                curve: Curves.easeOutCubic,
+                builder: (ctx, v, _) => LinearProgressIndicator(value: v, minHeight: 4, color: durumRenk[d], backgroundColor: lineC(c)),
+              ),
+            ),
+          ],
         ]),
       ),
       const SizedBox(width: 8),
@@ -2775,7 +2874,7 @@ class MusteriTab extends StatefulWidget {
 }
 
 class _MusteriState extends State<MusteriTab> {
-  String q = '', seg = 'hepsi';
+  String q = '', seg = 'hepsi', sirala = 'kalan';
   String? cat;
 
   Widget _satir(String a, String b, [Color? c]) => Padding(
@@ -2816,18 +2915,38 @@ class _MusteriState extends State<MusteriTab> {
   Widget build(BuildContext context) => ListenableBuilder(
       listenable: Listenable.merge([S, ayF]),
       builder: (c, _) {
-        final every = S.cust.values.toList();
-        final all = every.where((s) => cat == null || (S.mCat(s.name).isEmpty ? '__none' : S.mCat(s.name)) == cat).toList();
-        int cnt(String d) => d == 'hepsi' ? all.length : all.where((s) => s.durum == d).length;
+        final yilSec = ayF.yil;
+        final tum = S.custOf(yilSec).values.toList(); // seçili yılın işleriyle hesaplanmış müşteri durumları
+        // Yıl seçiliyken o yıl işi olmayanlar yalnızca "İşi yok" grubunda görünür
+        final every = yilSec == 0 ? tum : tum.where((s) => s.durum != 'yok').toList();
+        final all = tum.where((s) => cat == null || (S.mCat(s.name).isEmpty ? '__none' : S.mCat(s.name)) == cat).toList();
+        final hepsi = yilSec == 0 ? all : all.where((s) => s.durum != 'yok').toList();
+        int cnt(String d) => d == 'hepsi' ? hepsi.length : all.where((s) => s.durum == d).length;
         final k = norm(q);
-        final l = (k.isNotEmpty ? all.where((s) => norm(s.name).contains(k)) : (seg == 'hepsi' ? all : all.where((s) => s.durum == seg))).toList();
-        l.sort((a, b) => seg == 'tam' && k.isEmpty ? b.borc.compareTo(a.borc) : b.kalan.compareTo(a.kalan));
-        final segs = ['hepsi', 'hic', 'kismen', 'tam', if (every.any((s) => s.durum == 'yok')) 'yok'];
+        final l = (k.isNotEmpty ? all.where((s) => norm(s.name).contains(k)) : (seg == 'hepsi' ? hepsi : all.where((s) => s.durum == seg))).toList();
+        int Function(CStat, CStat) cmp;
+        switch (sirala) {
+          case 'borc':
+            cmp = (a, b) => b.borc.compareTo(a.borc);
+            break;
+          case 'ad':
+            cmp = (a, b) => norm(a.name).compareTo(norm(b.name));
+            break;
+          case 'son':
+            cmp = (a, b) => (b.last ?? '').compareTo(a.last ?? '');
+            break;
+          default:
+            cmp = (a, b) => seg == 'tam' && k.isEmpty ? b.borc.compareTo(a.borc) : b.kalan.compareTo(a.kalan);
+        }
+        l.sort(cmp);
+        final lBorc = l.fold<double>(0.0, (a, s) => a + s.borc), lAl = l.fold<double>(0.0, (a, s) => a + s.alinan), lKalan = lBorc - lAl;
+        final segs = ['hepsi', 'hic', 'kismen', 'tam', if (tum.any((s) => s.durum == 'yok')) 'yok'];
         final y = ayF.yil == 0 ? 'tüm' : '${ayF.yil}';
         final noCat = every.where((s) => S.mCat(s.name).isEmpty).toList();
         final realCat = cat != null && cat != '__none';
         return Scaffold(
           appBar: AppBar(title: const Text('Müşteriler'), actions: [
+            const YilDrop(),
             IconButton(icon: const Icon(Icons.category_outlined), tooltip: 'Kategorileri yönet', onPressed: () => push(c, const KatPage(false))),
             IconButton(icon: const Icon(Icons.campaign_outlined), tooltip: 'Tahsilat listesi (WhatsApp)', onPressed: () => push(c, const TahsilatPage())),
           ]),
@@ -2885,17 +3004,42 @@ class _MusteriState extends State<MusteriTab> {
               ]),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
+              padding: const EdgeInsets.fromLTRB(12, 2, 12, 0),
+              child: Box(
+                pad: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                bottom: 0,
+                child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+                  two('${l.length}', y == 'tüm' ? 'müşteri' : '$y · müşteri'),
+                  two(tl(lBorc), 'toplam iş'),
+                  two(tl(lAl), 'alınan', ac: green),
+                  two(tl(lKalan), 'kalan', ac: lKalan > 0.5 ? red : green),
+                ]),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 4, 0),
               child: Row(children: [
                 const Icon(Icons.star, size: 14, color: gold),
                 const SizedBox(width: 4),
                 Expanded(child: Text(y == 'tüm' ? 'Altın çerçeve: tüm yıllarda en çok iş yapılan 5 müşteri' : 'Altın çerçeve: $y yılında en çok iş yapılan 5 müşteri', style: const TextStyle(fontSize: 12, color: grey))),
+                PopupMenuButton<String>(
+                  tooltip: 'Sırala',
+                  icon: const Icon(Icons.sort, size: 20),
+                  initialValue: sirala,
+                  onSelected: (v) => setState(() => sirala = v),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'kalan', child: Text('Kalan borca göre')),
+                    PopupMenuItem(value: 'borc', child: Text('İş tutarına göre')),
+                    PopupMenuItem(value: 'son', child: Text('Son işe göre')),
+                    PopupMenuItem(value: 'ad', child: Text('A–Z')),
+                  ],
+                ),
               ]),
             ),
             Expanded(
               child: l.isEmpty
-                  ? Center(child: Text(S.musteriler.isEmpty ? 'Henüz müşteri yok. Sağ alttaki düğmeyle ekleyin.' : 'Bu grupta müşteri yok'))
-                  : ListView.builder(padding: const EdgeInsets.fromLTRB(12, 4, 12, 90), itemCount: l.length, itemBuilder: (c, i) => musteriCard(c, l[i].name)),
+                  ? Center(child: Text(S.musteriler.isEmpty ? 'Henüz müşteri yok. Sağ alttaki düğmeyle ekleyin.' : (yilSec == 0 ? 'Bu grupta müşteri yok' : 'Seçili yılda bu grupta kayıt yok')))
+                  : ListView.builder(padding: const EdgeInsets.fromLTRB(12, 4, 12, 90), itemCount: l.length, itemBuilder: (c, i) => musteriCard(c, l[i].name, stat: l[i])),
             ),
           ]),
           floatingActionButton: FloatingActionButton(
@@ -3377,7 +3521,8 @@ class OzetTab extends StatelessWidget {
         final gider = sum(S.byMonth(S.giderler, m), (r) => toD(r['tutar']));
         final yakitOdT = sum(S.byMonth(S.giderler, m).where(yakitOde), (r) => toD(r['tutar']));
         final yakitL = sum(S.byMonth(S.mazot, m).where((r) => r['tur'] != 'giren'), (r) => toD(r['litre']));
-        final ortFiyat = ayF.yil == 0 ? S.avgPrice : S.avgPriceYear(ayF.yil);
+        final pInfo = S.avgPricePeriod(ayF.yil, m);
+        final ortFiyat = pInfo.price;
         final kdvT = sum(js, kdvTutar);
         final net = borcT - kdvT - gider, kasa = alinan - gider;
         final ms = S.makinaStat(m).where((s) => s.active).toList();
@@ -3501,9 +3646,9 @@ class OzetTab extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Row(children: [Icon(Icons.local_gas_station, size: 18, color: orange), SizedBox(width: 6), Text('Mazot', style: TextStyle(fontWeight: FontWeight.w700))]),
                 const SizedBox(height: 8),
-                Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [two(tl(yakitOdT), 'Petrol/mazot ödemesi'), two('${f2(yakitL)} L', 'Alınan mazot'), two(tl(ortFiyat), 'Ort. litre fiyatı', ac: orange)]),
+                Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [two(tl(yakitOdT), 'Petrol/mazot ödemesi'), two('${f2(yakitL)} L', 'Alınan mazot'), two(tl(ortFiyat), m == 0 ? 'Ort. litre fiyatı' : 'Ort. litre (${aylar[m]})', ac: orange)]),
                 const SizedBox(height: 6),
-                const Text('Ortalama litre fiyatı = o yılın petrol/mazot ödemeleri ÷ alınan litre. Giderde kalem adında "petrol" veya "mazot" geçen ödemeler esas alınır; makinaların mazot maliyeti bu fiyatla hesaplanır.', style: TextStyle(fontSize: 11.5, color: grey)),
+                Text('Ort. litre fiyatı: ${pInfo.aciklama}. Giderde kalem adında “petrol” veya “mazot” geçen ödemeler esas alınır. ${ayF.yil == 0 ? 'Makinaların mazot maliyeti her yılın kendi ortalama fiyatıyla hesaplanır.' : 'Makinaların mazot maliyeti ${ayF.yil} yıllık ortalama fiyatla (${tl(S.avgPriceYear(ayF.yil))}) hesaplanır.'}', style: const TextStyle(fontSize: 11.5, color: grey)),
               ]),
             ),
             if (kdvT > 0)
