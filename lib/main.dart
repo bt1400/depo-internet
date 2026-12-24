@@ -138,7 +138,8 @@ String dstr(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.
 class PriceInfo {
   final double price;
   final String aciklama;
-  const PriceInfo(this.price, this.aciklama);
+  final bool veri; // false: seçili dönemde hesaplanacak kayıt yok
+  const PriceInfo(this.price, this.aciklama, {this.veri = true});
 }
 
 class CStat {
@@ -492,13 +493,27 @@ class Store extends ChangeNotifier {
   // Seçili yıl (0 = tüm yıllar) ve ay (0 = tüm aylar) için ortalama litre fiyatı:
   // dönemde hem yakıt ödemesi hem alınan litre varsa o dönemin fiyatı; yoksa yıl, o da yoksa genel ortalama.
   PriceInfo avgPricePeriod(int y, int m) {
+    final ad = '${y == 0 ? 'Tüm yıllar' : y}${m == 0 ? '' : ' · ${aylar[m]}'}';
+    // 1) Dönemin petrol/mazot ödemeleri ÷ alınan litre
     final pay = sum(donemListe(giderler, y, m).where(yakitOde), (r) => toD(r['tutar']));
     final lit = sum(donemListe(mazot, y, m).where((r) => r['tur'] != 'giren'), (r) => toD(r['litre']));
-    final ad = '${y == 0 ? 'Tüm yıllar' : y}${m == 0 ? '' : ' · ${aylar[m]}'}';
     if (pay > 0 && lit > 0) return PriceInfo(pay / lit, '$ad dönemindeki petrol/mazot ödemeleri ÷ alınan litre');
-    final yp = y == 0 ? avgPrice : avgPriceYear(y);
-    if (m != 0) return PriceInfo(yp, '$ad ayında ödeme veya alım kaydı olmadığı için ${y == 0 ? 'genel' : '$y yılı'} ortalaması gösteriliyor');
-    return PriceInfo(yp, '${y == 0 ? 'tüm zamanların' : '$y yılının'} ortalaması (ödeme/alım kaydı yetersiz)');
+    // 2) Dönemde tutarı girilmiş mazot alımları (tutar ÷ litre)
+    double tl2 = 0, li2 = 0;
+    for (final r in donemListe(mazot, y, m)) {
+      if (r['tur'] != 'cikan' && toD(r['tutar']) > 0 && toD(r['litre']) > 0) {
+        tl2 += toD(r['tutar']);
+        li2 += toD(r['litre']);
+      }
+    }
+    if (tl2 > 0 && li2 > 0) return PriceInfo(tl2 / li2, '$ad dönemindeki tutarı girilmiş mazot alımları (tutar ÷ litre)');
+    // 3) Ay boşsa ama o yılın verisi varsa, yılın kendi ortalaması (açıkça belirtilir)
+    if (m != 0 && y != 0) {
+      final yp = avgPricePeriod(y, 0);
+      if (yp.veri) return PriceInfo(yp.price, '$ad ayında kayıt olmadığı için $y yılı ortalaması gösteriliyor');
+    }
+    // 4) Veri yok: başka dönemden değer uydurma
+    return PriceInfo(0, '$ad döneminde petrol/mazot ödemesi veya alınan litre kaydı yok', veri: false);
   }
 
   // Müşteri istatistikleri, yalnızca seçili yılın işleriyle (y = 0: tüm yıllar)
@@ -3646,9 +3661,9 @@ class OzetTab extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Row(children: [Icon(Icons.local_gas_station, size: 18, color: orange), SizedBox(width: 6), Text('Mazot', style: TextStyle(fontWeight: FontWeight.w700))]),
                 const SizedBox(height: 8),
-                Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [two(tl(yakitOdT), 'Petrol/mazot ödemesi'), two('${f2(yakitL)} L', 'Alınan mazot'), two(tl(ortFiyat), m == 0 ? 'Ort. litre fiyatı' : 'Ort. litre (${aylar[m]})', ac: orange)]),
+                Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [two(tl(yakitOdT), 'Petrol/mazot ödemesi'), two('${f2(yakitL)} L', 'Alınan mazot'), two(pInfo.veri ? tl(ortFiyat) : '—', m == 0 ? 'Ort. litre fiyatı' : 'Ort. litre (${aylar[m]})', ac: orange)]),
                 const SizedBox(height: 6),
-                Text('Ort. litre fiyatı: ${pInfo.aciklama}. Giderde kalem adında “petrol” veya “mazot” geçen ödemeler esas alınır. ${ayF.yil == 0 ? 'Makinaların mazot maliyeti her yılın kendi ortalama fiyatıyla hesaplanır.' : 'Makinaların mazot maliyeti ${ayF.yil} yıllık ortalama fiyatla (${tl(S.avgPriceYear(ayF.yil))}) hesaplanır.'}', style: const TextStyle(fontSize: 11.5, color: grey)),
+                Text('Ort. litre fiyatı: ${pInfo.aciklama}. Giderde kalem adında “petrol” veya “mazot” geçen ödemeler esas alınır. ${ayF.yil == 0 ? 'Makinaların mazot maliyeti her yılın kendi ortalama fiyatıyla hesaplanır.' : (S.avgPricePeriod(ayF.yil, 0).veri ? 'Makinaların mazot maliyeti ${ayF.yil} yıllık ortalama fiyatla (${tl(S.avgPricePeriod(ayF.yil, 0).price)}) hesaplanır.' : '')}', style: const TextStyle(fontSize: 11.5, color: grey)),
               ]),
             ),
             if (kdvT > 0)
