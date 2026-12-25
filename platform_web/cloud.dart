@@ -8,7 +8,7 @@ import 'package:web/web.dart' as web;
 import 'web_store.dart';
 
 // >>> Yalnızca Proje Kimliğini doldurun <<<
-const _projectId = 'BURAYA_PROJECT_ID';
+const _projectId = 'talya-hafriyat-9edba';
 
 const _root = 'projects/$_projectId/databases/(default)/documents';
 const _api = 'https://firestore.googleapis.com/v1';
