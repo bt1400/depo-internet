@@ -909,7 +909,7 @@ class EmptyState extends StatelessWidget {
             tween: Tween<double>(begin: 0, end: 1),
             duration: const Duration(milliseconds: 700),
             curve: Curves.elasticOut,
-            builder: (c, t, _) => Column(mainAxisSize: MainAxisSize.min, children: [
+            builder: (c, t, _) => Column(mainAxisSize: MainAxisSize.max, children: [
               Transform.scale(
                   scale: t.clamp(0.0, 1.3).toDouble(),
                   child: Container(padding: const EdgeInsets.all(18), decoration: BoxDecoration(color: amber.withAlpha(30), shape: BoxShape.circle), child: Icon(icon, size: 40, color: amber))),
