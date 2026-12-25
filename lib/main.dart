@@ -993,7 +993,7 @@ class DonutBox extends StatelessWidget {
       curve: Curves.easeOutCubic,
       builder: (c, t, _) => compact
           ? Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 200), child: AspectRatio(aspectRatio: 1, child: _ring(t, c))))
-          : SizedBox(width: 150, height: 150, child: _ring(t, c)),
+          : SizedBox(width: 120, height: 120, child: _ring(t, c)),
     );
     final legend = Column(children: [
       for (var i = 0; i < labels.length; i++)
@@ -1026,13 +1026,13 @@ class DonutBox extends StatelessWidget {
           );
     return Box(
       onTap: onTap,
-      pad: EdgeInsets.all(compact ? 12 : 14),
+      pad: const EdgeInsets.all(12),
       bottom: compact ? 0 : 10,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, fontSize: compact ? 13.5 : 14.5)),
         if (subtitle != null) Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: grey)),
         const SizedBox(height: 10),
-        if (compact) ...[ring, const SizedBox(height: 10), legend, if (extraW != null) extraW] else Row(children: [ring, const SizedBox(width: 16), Expanded(child: Column(children: [legend, if (extraW != null) extraW]))]),
+        if (compact) ...[ring, const SizedBox(height: 10), legend, if (extraW != null) extraW] else Row(children: [ring, const SizedBox(width: 12), Expanded(child: Column(children: [legend, if (extraW != null) extraW]))]),
       ]),
     );
   }
@@ -3806,21 +3806,8 @@ class OzetTab extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
-            if (borcT > 0 && giderTop > 0)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: IntrinsicHeight(
-                  child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    Expanded(child: donutTahsilat(true)),
-                    const SizedBox(width: 10),
-                    Expanded(child: donutGider(true)),
-                  ]),
-                ),
-              )
-            else ...[
-              if (borcT > 0) donutTahsilat(false),
-              if (giderTop > 0) donutGider(false),
-            ],
+            if (borcT > 0) donutTahsilat(false),
+            if (giderTop > 0) donutGider(false),
             Box(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Row(children: [Icon(Icons.local_gas_station, size: 18, color: orange), SizedBox(width: 6), Text('Mazot', style: TextStyle(fontWeight: FontWeight.w700))]),
