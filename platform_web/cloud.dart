@@ -1,5 +1,6 @@
 // Firebase eşitlemesi (yalnızca web). Auth ve Firestore REST API kullanır.
-import 'dart:async';
+const _apiKey = 'AIza...sizin-anahtarınız';
+const _projectId = 'proje-kimliginiz';import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
 import 'package:flutter/material.dart';
