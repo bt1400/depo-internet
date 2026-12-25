@@ -2,6 +2,7 @@
 // Web (PWA) sürümünde bu dosyanın yerine platform_web/platform.dart kullanılır.
 import 'dart:io' show Directory, File, Platform, ZLibCodec;
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/widgets.dart';
 import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:path_provider/path_provider.dart';
@@ -9,6 +10,8 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 const bool kWebPlatform = false;
+// Telefon / masaüstünde bulut eşitlemesi yok; gösterge gizlenir
+final ValueNotifier<String> bulutDurum = ValueNotifier<String>('');
 bool get isDesktop => Platform.isMacOS || Platform.isWindows || Platform.isLinux;
 
 String docsDir = '';

@@ -7,6 +7,8 @@ import 'cloud.dart';
 import 'inflate.dart';
 import 'web_store.dart';
 
+export 'cloud.dart' show bulutDurum;
+
 const bool kWebPlatform = true;
 bool get isDesktop => false;
 

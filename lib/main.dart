@@ -31,6 +31,7 @@ const bgDark = Color(0xFF0C0C0E);
 const cardDark = Color(0xFF1B1B1E);
 const lineDark = Color(0xFF2E2E33);
 bool darkMode = false;
+double get yaziK => double.tryParse(S.ayar['yazi'] ?? '') ?? 1.0;
 Color get inkNavy => darkMode ? amber : navy;
 bool isDark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
 Color cardC(BuildContext c) => isDark(c) ? cardDark : Colors.white;
@@ -184,6 +185,8 @@ class MStat {
 
 class Store extends ChangeNotifier {
   List<R> isler = [], giderler = [], mazot = [];
+  List<R> cop = [], gecmis = [];
+  Map<String, Map<String, R>> _onceki = {};
   List<String> musteriler = [], makinalar = [];
   List<R> bakim = [];
   Map<String, String> telefon = {}, foto = {}, ayar = {}, gKat = {}, mKat = {}, renk = {};
@@ -359,10 +362,122 @@ class Store extends ChangeNotifier {
     belge = lr('belge');
     avans = lr('avans');
     soz = lm('soz');
+    cop = lr('cop');
+    gecmis = lr('gecmis');
+    for (final l in izlenen.values) {
+      for (final r in l) {
+        r['id'] ??= id();
+      }
+    }
+    _onceki = _kopya();
   }
 
-  String export() => jsonEncode({'isler': isler, 'giderler': giderler, 'mazot': mazot, 'musteriler': musteriler, 'makinalar': makinalar, 'bakim': bakim, 'telefon': telefon, 'foto': foto, 'ayar': ayar, 'gkat': gKat, 'mkat': mKat, 'renk': renk, 'gkatl': gKatList, 'mkatl': mKatList, 'isfoto': isFoto, 'personel': personel, 'puantaj': puantaj, 'puantur': puanTur, 'cek': cek, 'belge': belge, 'avans': avans, 'soz': soz});
+  String export() => jsonEncode({'isler': isler, 'giderler': giderler, 'mazot': mazot, 'musteriler': musteriler, 'makinalar': makinalar, 'bakim': bakim, 'telefon': telefon, 'foto': foto, 'ayar': ayar, 'gkat': gKat, 'mkat': mKat, 'renk': renk, 'gkatl': gKatList, 'mkatl': mKatList, 'isfoto': isFoto, 'personel': personel, 'puantaj': puantaj, 'puantur': puanTur, 'cek': cek, 'belge': belge, 'avans': avans, 'soz': soz, 'cop': cop, 'gecmis': gecmis});
+
+  // Çöp kutusu ve geçmişin takip ettiği listeler
+  Map<String, List<R>> get izlenen => {'isler': isler, 'giderler': giderler, 'mazot': mazot, 'bakim': bakim, 'personel': personel, 'cek': cek, 'belge': belge, 'avans': avans, 'puantaj': puantaj};
+
+  Map<String, Map<String, R>> _kopya() => {
+        for (final e in izlenen.entries) e.key: {for (final r in e.value) r['id'] ?? '': R.from(r)}
+      };
+
+  // Son kayıttan bu yana eklenen, değişen ve silinen kayıtları işler
+  void _izle() {
+    for (final l in izlenen.values) {
+      for (final r in l) {
+        r['id'] ??= id();
+      }
+    }
+    final simdi = _kopya();
+    final zaman = DateTime.now().toIso8601String().substring(0, 16);
+    final silinenKisi = <String>{
+      for (final k in (_onceki['personel'] ?? <String, R>{}).keys)
+        if (!(simdi['personel'] ?? <String, R>{}).containsKey(k)) k
+    };
+    for (final liste in simdi.keys) {
+      final eski = _onceki[liste] ?? <String, R>{};
+      final yeni = simdi[liste]!;
+      final eklenen = [for (final k in yeni.keys) if (!eski.containsKey(k)) yeni[k]!];
+      final silinen = [for (final k in eski.keys) if (!yeni.containsKey(k)) eski[k]!];
+      // geri alınan kayıt çöpten çıkar
+      final gelen = {for (final r in eklenen) r['id']};
+      if (gelen.isNotEmpty) cop.removeWhere((c) => c['liste'] == liste && gelen.contains(c['kid']));
+      if (liste == 'puantaj') continue; // puantaj yalnızca silinen personelle birlikte saklanır
+      final cope = silinen.where((r) => !(liste == 'avans' && silinenKisi.contains(r['pid']))).toList();
+      for (final r in cope) {
+        final alt = <String, List<R>>{};
+        if (liste == 'personel') {
+          for (final a in ['puantaj', 'avans']) {
+            alt[a] = (_onceki[a] ?? <String, R>{}).values.where((x) => x['pid'] == r['id']).toList();
+          }
+        }
+        cop.add({'id': id(), 'liste': liste, 'kid': r['id'] ?? '', 'zaman': zaman, 'veri': jsonEncode(r), if (alt.isNotEmpty) 'alt': jsonEncode(alt)});
+      }
+      void yaz(String islem, String ozet, [String fark = '']) => gecmis.add({'zaman': zaman, 'liste': liste, 'islem': islem, 'ozet': ozet, 'fark': fark});
+      void toplu(String islem, List<R> l) {
+        if (l.length > 30) {
+          yaz(islem, '${listeAd[liste]}: ${l.length} kayıt');
+        } else {
+          for (final r in l) {
+            yaz(islem, kayitOzet(liste, r));
+          }
+        }
+      }
+
+      toplu('ekle', eklenen);
+      toplu('sil', silinen);
+      final degisen = <MapEntry<R, String>>[];
+      for (final k in yeni.keys) {
+        final a = eski[k], b = yeni[k]!;
+        if (a == null) continue;
+        final fark = [
+          for (final f in {...a.keys, ...b.keys})
+            if ((a[f] ?? '') != (b[f] ?? '')) '${alanAd[f] ?? f}: ${(a[f] ?? '').isEmpty ? '(boş)' : a[f]} → ${(b[f] ?? '').isEmpty ? '(boş)' : b[f]}'
+        ].join('\n');
+        if (fark.isNotEmpty) degisen.add(MapEntry(b, fark));
+      }
+      if (degisen.length > 30) {
+        yaz('degis', '${listeAd[liste]}: ${degisen.length} kayıt');
+      } else {
+        for (final d in degisen) {
+          yaz('degis', kayitOzet(liste, d.key), d.value);
+        }
+      }
+    }
+    _onceki = simdi;
+    if (gecmis.length > 500) gecmis.removeRange(0, gecmis.length - 500);
+    // 30 günü dolanlar kalıcı silinir
+    for (final c in cop.where((c) => daysSince(c['zaman']) >= 30).toList()) {
+      copKalici(c);
+    }
+  }
+
+  void copKalici(R c) {
+    if (c['liste'] == 'isler') dropFotos(c['kid'] ?? '');
+    cop.remove(c);
+  }
+
+  void copGeriAl(R c) {
+    final liste = izlenen[c['liste']];
+    if (liste == null) return;
+    final r = R.from(jsonDecode(c['veri']!) as Map);
+    if (!liste.any((x) => x['id'] == r['id'])) liste.add(r);
+    ensure(r);
+    if ((c['alt'] ?? '').isNotEmpty) {
+      (jsonDecode(c['alt']!) as Map).forEach((k, v) {
+        final hedef = izlenen[k]!;
+        for (final e in v as List) {
+          final x = R.from(e as Map);
+          if (!hedef.any((y) => y['id'] == x['id'])) hedef.add(x);
+        }
+      });
+    }
+    cop.remove(c);
+    commit();
+  }
+
   void commit() {
+    _izle();
     _cs = null;
     _csYear = {};
     _hk = null;
@@ -1278,10 +1393,14 @@ class App extends StatelessWidget {
               return Container(color: const Color(0xFFD1D5DB), child: Align(alignment: Alignment.topCenter, child: SizedBox(width: w, height: double.infinity, child: child ?? const SizedBox())));
             }));
             final isik = S.ayar['isik'] != '0' && !MediaQuery.disableAnimationsOf(context);
-            return Stack(alignment: Alignment.topLeft, children: [
-              Positioned.fill(child: inner),
-              if (isik) const Positioned.fill(child: IgnorePointer(child: EdgeGlow())),
-            ]);
+            final mq = MediaQuery.of(context);
+            return MediaQuery(
+              data: mq.copyWith(textScaler: TextScaler.linear(mq.textScaler.scale(1) * yaziK)),
+              child: Stack(alignment: Alignment.topLeft, children: [
+                Positioned.fill(child: inner),
+                if (isik) const Positioned.fill(child: IgnorePointer(child: EdgeGlow())),
+              ]),
+            );
           },
           home: const Home(),
         ),
@@ -1367,53 +1486,78 @@ class _HomeState extends State<Home> {
         bottomNavigationBar: ListenableBuilder(
           listenable: S,
           builder: (c, _) {
-            final n = S.dueCount, g = S.gecAlacak.length;
-            final items = <List<Object>>[
-              [Icons.dashboard_outlined, Icons.dashboard, 'Özet', 0],
-              [Icons.agriculture_outlined, Icons.agriculture, 'İşler', 0],
-              [Icons.local_gas_station_outlined, Icons.local_gas_station, 'Mazot', 0],
-              [Icons.groups_outlined, Icons.groups, 'Müşteri', g],
-              [Icons.precision_manufacturing_outlined, Icons.precision_manufacturing, 'Makina', S.belgeUyari.length],
-              [Icons.build_circle_outlined, Icons.build_circle, 'Bakım', n],
-              [Icons.payments_outlined, Icons.payments, 'Gider', 0],
-              [Icons.event_available_outlined, Icons.event_available, 'Puantaj', 0],
+            // [sıra, ikon, seçili ikon, ad, uyarı sayısı]; sıra -1 = Diğer
+            final ana = <List<Object>>[
+              [0, Icons.dashboard_outlined, Icons.dashboard, 'Özet', 0],
+              [1, Icons.agriculture_outlined, Icons.agriculture, 'İşler', 0],
+              [3, Icons.groups_outlined, Icons.groups, 'Müşteri', S.gecAlacak.length],
+              [2, Icons.local_gas_station_outlined, Icons.local_gas_station, 'Mazot', 0],
+              [-1, Icons.menu, Icons.menu_open, 'Diğer', S.belgeUyari.length + S.dueCount],
             ];
+            final digerSecili = !const [0, 1, 2, 3].contains(i);
             return Material(
               color: cardC(context),
               elevation: 8,
               child: SafeArea(
                 top: false,
-                child: SizedBox(
-                  height: 62,
-                  child: LayoutBuilder(builder: (c0, cons) {
-                    final itemW = cons.maxWidth >= items.length * 76 ? cons.maxWidth / items.length : 76.0;
-                    return ListView.builder(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: items.length,
-                    itemBuilder: (c, k) {
-                      final it = items[k];
-                      final on = k == i;
-                      final cnt = it[3] as int;
-                      return InkWell(
-                        onTap: () => setState(() => i = k),
-                        child: SizedBox(
-                          width: itemW,
-                          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                            Badge(isLabelVisible: cnt > 0, label: Text('$cnt'), child: AnimatedScale(scale: on ? 1.18 : 1.0, duration: const Duration(milliseconds: 220), curve: Curves.easeOutBack, child: Icon(on ? it[1] as IconData : it[0] as IconData, color: on ? inkNavy : grey))),
-                            const SizedBox(height: 3),
-                            AnimatedDefaultTextStyle(duration: const Duration(milliseconds: 200), style: TextStyle(fontSize: 10.5, fontWeight: on ? FontWeight.w700 : FontWeight.w500, color: on ? inkNavy : grey), child: Text(it[2] as String)),
-                            AnimatedContainer(duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic, margin: const EdgeInsets.only(top: 3), height: 3, width: on ? 22 : 0, decoration: BoxDecoration(color: amber, borderRadius: BorderRadius.circular(2))),
-                          ]),
-                        ),
-                      );
-                    },
-                  );
-                  }),
-                ),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const BulutSeridi(),
+                  SizedBox(
+                    height: 62 * yaziK,
+                    child: Row(children: [
+                      for (final it in ana)
+                        Expanded(child: _navItem(c, it, it[0] == -1 ? digerSecili : it[0] == i)),
+                    ]),
+                  ),
+                ]),
               ),
             );
           },
         ),
+      );
+
+  Widget _navItem(BuildContext c, List<Object> it, bool on) {
+    final sira = it[0] as int, cnt = it[4] as int;
+    return InkWell(
+      onTap: () => sira == -1 ? _diger(c) : setState(() => i = sira),
+      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Badge(isLabelVisible: cnt > 0, label: Text('$cnt'), child: Icon(on ? it[2] as IconData : it[1] as IconData, color: on ? inkNavy : grey)),
+        const SizedBox(height: 3),
+        Text(it[3] as String, maxLines: 1, style: TextStyle(fontSize: 11, fontWeight: on ? FontWeight.w700 : FontWeight.w500, color: on ? inkNavy : grey)),
+        Container(margin: const EdgeInsets.only(top: 3), height: 3, width: on ? 22 : 0, decoration: BoxDecoration(color: amber, borderRadius: BorderRadius.circular(2))),
+      ]),
+    );
+  }
+
+  void _diger(BuildContext c) => showModalBottomSheet(
+        context: c,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (x) {
+          Widget sec(IconData ic, String ad, VoidCallback f, [int cnt = 0]) => ListTile(
+                leading: Icon(ic),
+                title: Text(ad),
+                trailing: cnt > 0 ? Badge(label: Text('$cnt')) : null,
+                onTap: () {
+                  Navigator.pop(x);
+                  f();
+                },
+              );
+          return SafeArea(
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                sec(Icons.precision_manufacturing, 'Makina', () => setState(() => i = 4), S.belgeUyari.length),
+                sec(Icons.build_circle, 'Bakım', () => setState(() => i = 5), S.dueCount),
+                sec(Icons.payments, 'Gider', () => setState(() => i = 6)),
+                sec(Icons.event_available, 'Puantaj', () => setState(() => i = 7)),
+                const Divider(height: 1),
+                sec(Icons.search, 'Genel arama', () => push(c, const GenelAramaPage())),
+                sec(Icons.history, 'Kayıt geçmişi', () => push(c, const GecmisPage())),
+                sec(Icons.delete_outline, 'Çöp kutusu', () => push(c, const CopPage()), S.cop.length),
+              ]),
+            ),
+          );
+        },
       );
 }
 
@@ -1893,22 +2037,17 @@ Future<void> editRec(BuildContext c, List<R> list, String title, List<Fld> fl, {
     final msgr = ScaffoldMessenger.of(c);
     final silinen = rec;
     list.remove(rec);
-    msgr
-        .showSnackBar(SnackBar(
-            content: const Text('Kayıt silindi'),
-            duration: const Duration(seconds: 6),
-            action: SnackBarAction(
-                label: 'GERİ AL',
-                onPressed: () {
-                  if (silinen != null) {
-                    list.insert(idx < 0 || idx > list.length ? list.length : idx, silinen);
-                    S.commit();
-                  }
-                })))
-        .closed
-        .then((reason) {
-      if (reason != SnackBarClosedReason.action && silinen != null) S.dropFotos(silinen['id'] ?? '');
-    });
+    msgr.showSnackBar(SnackBar(
+        content: const Text('Kayıt silindi (30 gün çöp kutusunda)'),
+        duration: const Duration(seconds: 6),
+        action: SnackBarAction(
+            label: 'GERİ AL',
+            onPressed: () {
+              if (silinen != null) {
+                list.insert(idx < 0 || idx > list.length ? list.length : idx, silinen);
+                S.commit();
+              }
+            })));
   } else if (rec == null) {
     final n = <String, String>{'id': S.id(), ...(defaults ?? {}), ...res};
     list.add(n);
@@ -3117,7 +3256,7 @@ class _MusteriState extends State<MusteriTab> {
           body: Column(children: [
             Padding(padding: const EdgeInsets.fromLTRB(12, 10, 12, 8), child: searchBox((v) => setState(() => q = v), 'Müşteri ara…')),
             SizedBox(
-              height: 128,
+              height: 128 * yaziK,
               child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), children: [
                 _katCard(null, 'Tüm işler', inkNavy, every),
                 for (final kt in S.mKatList) _katCard(kt, kt, katColor(kt), every.where((s) => S.mCat(s.name) == kt).toList()),
@@ -3512,7 +3651,7 @@ class MakinaDetay extends StatelessWidget {
               crossAxisCount: 2,
               mainAxisSpacing: 8,
               crossAxisSpacing: 8,
-              childAspectRatio: 2.1,
+              childAspectRatio: 2.1 / yaziK,
               children: [
                 StatCard('Çalışma', st.active ? st.calisma : '-', icon: Icons.timer_outlined),
                 StatCard('Gelir', tl(st.gelir), icon: Icons.trending_up),
@@ -3769,6 +3908,7 @@ class OzetTab extends StatelessWidget {
             onTap: () => goTab?.call(6));
         return Scaffold(
           appBar: AppBar(title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Özet ve Analiz'), Text('Sürüm 15 · 2.4.0+14 · ${Nat.ad}', style: const TextStyle(fontSize: 10.5, color: Colors.white70, fontWeight: FontWeight.w400))]), actions: [
+            IconButton(icon: const Icon(Icons.search), tooltip: 'Genel arama', onPressed: () => push(c, const GenelAramaPage())),
             const AyDrop(),
             PopupMenuButton<String>(
               onSelected: (v) => _menu(c, v),
@@ -3791,7 +3931,7 @@ class OzetTab extends StatelessWidget {
             GridView(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: (MediaQuery.of(c).size.width ~/ 320).clamp(2, 6), mainAxisSpacing: 10, crossAxisSpacing: 10, mainAxisExtent: 118),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: (MediaQuery.of(c).size.width ~/ 320).clamp(2, 6), mainAxisSpacing: 10, crossAxisSpacing: 10, mainAxisExtent: 118 * yaziK),
               children: [
                 StatCard('Toplam iş (borç)', tl(borcT), icon: Icons.work_outline, trend: chg(borcT, pBorc), trendLabel: trLbl),
                 StatCard('Alınan', tl(alinan), color: green, icon: Icons.south_west, trend: chg(alinan, pAl), trendLabel: trLbl),
@@ -4240,6 +4380,19 @@ class _AyarState extends State<AyarPage> {
         const SizedBox(height: 12),
         TextField(controller: gun, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Ödeme hatırlatma süresi (gün)', helperText: 'Ödemesi bu kadar gündür beklenen müşteriler uyarılır (6 ay = 180)', border: OutlineInputBorder())),
         const SizedBox(height: 4),
+        const Text('Yazı boyutu', style: TextStyle(fontWeight: FontWeight.w700)),
+        Wrap(spacing: 8, children: [
+          for (final e in const [['1.0', 'Normal'], ['1.15', 'Büyük'], ['1.3', 'Çok büyük']])
+            ChoiceChip(
+                label: Text(e[1]),
+                selected: yaziK == double.parse(e[0]),
+                onSelected: (_) {
+                  S.ayar['yazi'] = e[0];
+                  S.commit();
+                  setState(() {});
+                }),
+        ]),
+        const SizedBox(height: 8),
         const Text('Görünüm', style: TextStyle(fontWeight: FontWeight.w700)),
         Wrap(spacing: 8, children: [
           for (final e in const [['sistem', 'Telefona göre'], ['acik', 'Açık'], ['koyu', 'Koyu']])
@@ -7679,4 +7832,195 @@ Future<void> pdfCikti(BuildContext c, Rep rep, String slug) async {
   } catch (e) {
     if (c.mounted) msg(c, 'Hata: $e');
   }
+}
+// ============================ EŞİTLEME GÖSTERGESİ ============================
+class BulutSeridi extends StatelessWidget {
+  const BulutSeridi({super.key});
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<String>(
+      valueListenable: bulutDurum,
+      builder: (c, d, _) {
+        if (d.isEmpty) return const SizedBox();
+        final (IconData ic, Color col, String t) = switch (d) {
+          'kaydedildi' => (Icons.cloud_done, green, 'Buluta kaydedildi'),
+          'gonderiliyor' => (Icons.cloud_upload, blue, 'Gönderiliyor…'),
+          'bekliyor' => (Icons.cloud_off, orange, 'Buluta gitmedi, tekrar denenecek'),
+          'cevrimdisi' => (Icons.cloud_off, orange, 'Çevrimdışı açıldı'),
+          'gitmedi' => (Icons.error, red, 'Buluta gitmedi. Sayfayı yenileyin'),
+          'hata' => (Icons.error, red, 'Kaydedilemedi! Yedek alın'),
+          _ => (Icons.cloud_off, grey, 'Eşitleme kapalı: yalnızca bu cihazda'),
+        };
+        return Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(ic, size: 13, color: col),
+            const SizedBox(width: 4),
+            Flexible(child: Text(t, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10.5, color: col, fontWeight: FontWeight.w600))),
+          ]),
+        );
+      });
+}
+
+// ============================ ÇÖP KUTUSU / GEÇMİŞ / ARAMA ============================
+const listeAd = {'isler': 'İş / tahsilat', 'giderler': 'Gider', 'mazot': 'Mazot', 'bakim': 'Bakım', 'personel': 'Personel', 'cek': 'Çek / senet', 'belge': 'Belge', 'avans': 'Avans', 'puantaj': 'Puantaj'};
+
+const alanAd = {
+  'musteri': 'Müşteri', 'tarih': 'Tarih', 'makina': 'Makina', 'miktar': 'Saat / sefer', 'ucret': 'Birim ücret', 'alinan': 'Alınan', 'aciklama': 'Açıklama',
+  'kalem': 'Kalem', 'tutar': 'Tutar', 'litre': 'Litre', 'tur': 'Tür', 'operator': 'Operatör', 'santiye': 'Şantiye', 'malzeme': 'Malzeme', 'kdv': 'KDV',
+  'kdv_oran': 'KDV oranı', 'ad': 'Ad', 'gorev': 'Görev', 'tel': 'Telefon', 'durum': 'Durum', 'vade': 'Vade', 'bitis': 'Bitiş', 'not': 'Not', 'kmak': 'Gider makinası', 'tip': 'Gider türü', 'mz': 'Mazot ödemesi'
+};
+
+String kayitOzet(String liste, R r) {
+  final ad = ['musteri', 'kalem', 'makina', 'ad', 'tur'].map((k) => r[k] ?? '').firstWhere((v) => v.isNotEmpty, orElse: () => '');
+  final tutar = liste == 'isler' ? (borc(r) > 0 ? tl(borc(r)) : tl(toD(r['alinan']))) : (toD(r['tutar']) > 0 ? tl(toD(r['tutar'])) : ((r['litre'] ?? '').isEmpty ? '' : '${r['litre']} L'));
+  return [listeAd[liste] ?? liste, ad, dshow(r['tarih']), tutar].where((e) => e.isNotEmpty).join(' · ');
+}
+
+class CopPage extends StatelessWidget {
+  const CopPage({super.key});
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: S,
+      builder: (c, _) {
+        final l = S.cop.reversed.toList();
+        return Scaffold(
+          appBar: AppBar(title: const Text('Çöp kutusu')),
+          body: l.isEmpty
+              ? const EmptyState('Çöp kutusu boş. Silinen kayıtlar 30 gün burada kalır.', icon: Icons.delete_outline)
+              : ListView.builder(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: l.length,
+                  itemBuilder: (_, n) {
+                    final x = l[n];
+                    final r = R.from(jsonDecode(x['veri']!) as Map);
+                    final kalan = 30 - daysSince(x['zaman']);
+                    return Box(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(kayitOzet(x['liste']!, r), style: const TextStyle(fontWeight: FontWeight.w700)),
+                        Text('Silindi: ${zamanGoster(x['zaman'])} · $kalan gün sonra kalıcı silinir', style: const TextStyle(fontSize: 12, color: grey)),
+                        Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                          TextButton(
+                              onPressed: () async {
+                                final ok = await showDialog<bool>(
+                                    context: c,
+                                    builder: (d) => AlertDialog(title: const Text('Kalıcı olarak silinsin mi?'), content: const Text('Bu işlem geri alınamaz.'), actions: [
+                                          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Vazgeç')),
+                                          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Sil')),
+                                        ]));
+                                if (ok != true) return;
+                                S.copKalici(x);
+                                S.commit();
+                              },
+                              child: const Text('Kalıcı sil', style: TextStyle(color: red))),
+                          FilledButton.tonal(onPressed: () => S.copGeriAl(x), child: const Text('Geri al')),
+                        ]),
+                      ]),
+                    );
+                  }),
+        );
+      });
+}
+
+class GecmisPage extends StatelessWidget {
+  const GecmisPage({super.key});
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: S,
+      builder: (c, _) {
+        final l = S.gecmis.reversed.toList();
+        return Scaffold(
+          appBar: AppBar(title: const Text('Kayıt geçmişi')),
+          body: l.isEmpty
+              ? const EmptyState('Henüz geçmiş yok. Bundan sonraki ekleme, değiştirme ve silmeler burada görünür.', icon: Icons.history)
+              : ListView.builder(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: l.length,
+                  itemBuilder: (_, n) {
+                    final x = l[n];
+                    final (String ad, Color col) = switch (x['islem']) { 'ekle' => ('Eklendi', green), 'sil' => ('Silindi', red), _ => ('Değişti', orange) };
+                    return Box(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Row(children: [Pill(ad, col), const SizedBox(width: 8), Text(zamanGoster(x['zaman']), style: const TextStyle(fontSize: 12, color: grey))]),
+                        const SizedBox(height: 4),
+                        Text(x['ozet'] ?? '', style: const TextStyle(fontWeight: FontWeight.w600)),
+                        if ((x['fark'] ?? '').isNotEmpty) Text(x['fark']!, style: const TextStyle(fontSize: 12.5, color: grey)),
+                      ]),
+                    );
+                  }),
+        );
+      });
+}
+
+class GenelAramaPage extends StatefulWidget {
+  const GenelAramaPage({super.key});
+  @override
+  State<GenelAramaPage> createState() => _AramaState();
+}
+
+class _AramaState extends State<GenelAramaPage> {
+  String q = '';
+
+  bool _uyar(Iterable<String> alanlar) {
+    final metin = norm(alanlar.join(' '));
+    return norm(q).split(' ').every(metin.contains);
+  }
+
+  Widget _satir(IconData ic, String t, String alt, VoidCallback onTap) => Box(
+        pad: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        bottom: 6,
+        onTap: onTap,
+        child: Row(children: [
+          Icon(ic, size: 20, color: inkNavy),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(t, style: const TextStyle(fontWeight: FontWeight.w600)),
+              if (alt.isNotEmpty) Text(alt, style: const TextStyle(fontSize: 12, color: grey)),
+            ]),
+          ),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: S,
+      builder: (c, _) {
+        final out = <Widget>[];
+        void grup(String ad, List<Widget> w) {
+          if (w.isEmpty) return;
+          out.add(secTitle('$ad (${w.length})'));
+          out.addAll(w.take(50));
+          if (w.length > 50) out.add(const Text('İlk 50 sonuç gösteriliyor, aramayı daraltın.', style: TextStyle(color: grey, fontSize: 12)));
+        }
+
+        List<R> bul(List<R> l) => l.where((r) => _uyar([...r.entries.where((e) => e.key != 'id' && e.key != 'pid').map((e) => e.value), dshow(r['tarih'])])).toList()..sort((a, b) => cmpDate(b, a));
+
+        if (q.trim().length >= 2) {
+          grup('Müşteriler', [for (final n in S.musteriler.where((n) => _uyar([n, S.telefon[norm(n)] ?? '']))) _satir(Icons.person, n, 'Kalan ${tl(S.cust[norm(n)]?.kalan ?? 0)}', () => push(c, MusteriDetay(n)))]);
+          grup('Makinalar', [for (final n in S.makinalar.where((n) => _uyar([n]))) _satir(Icons.precision_manufacturing, n, '', () => push(c, MakinaDetay(n)))]);
+          grup('İş ve tahsilat', [for (final r in bul(S.isler)) jobRec(c, r)]);
+          grup('Giderler', [for (final r in bul(S.giderler)) _satir(Icons.receipt_long, '${r['kalem'] ?? ''} · ${tl(toD(r['tutar']))}', '${dshow(r['tarih'])} ${r['aciklama'] ?? ''}', () => editRec(c, S.giderler, 'gider', giderFl(), rec: r))]);
+          grup('Mazot', [for (final r in bul(S.mazot)) _satir(Icons.local_gas_station, '${mKey(r)} · ${r['litre'] ?? '0'} L', '${dshow(r['tarih'])} ${r['aciklama'] ?? ''}', () => editRec(c, S.mazot, 'mazot kaydı', mazotFl(), rec: r))]);
+          grup('Bakım', [for (final r in bul(S.bakim)) bakimRec(c, r)]);
+          grup('Personel', [for (final r in bul(S.personel)) _satir(Icons.badge, r['ad'] ?? '', r['gorev'] ?? '', () => editRec(c, S.personel, 'personel', personFl, rec: r))]);
+        }
+        return Scaffold(
+          appBar: AppBar(title: const Text('Genel arama')),
+          body: Column(children: [
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: TextField(
+                autofocus: true,
+                onChanged: (v) => setState(() => q = v),
+                decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: 'İsim, makina, tarih, tutar…', border: OutlineInputBorder(borderRadius: BorderRadius.circular(14))),
+              ),
+            ),
+            Expanded(
+              child: q.trim().length < 2
+                  ? const EmptyState('En az 2 harf yazın', icon: Icons.search)
+                  : (out.isEmpty ? const EmptyState('Sonuç bulunamadı') : ListView(padding: const EdgeInsets.fromLTRB(12, 0, 12, 40), children: out)),
+            ),
+          ]),
+        );
+      });
 }

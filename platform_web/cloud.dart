@@ -14,6 +14,9 @@ const _root = 'projects/$_projectId/databases/(default)/documents';
 const _api = 'https://firestore.googleapis.com/v1';
 const _chunk = 700000; // Firestore belge sınırı 1 MiB
 
+// Ekrandaki eşitleme göstergesi
+final ValueNotifier<String> bulutDurum = ValueNotifier<String>('yerel');
+
 String? _key, _rev, _pending;
 String get _path => '$_root/paylas/$_key/veri';
 bool _sync = false, _busy = false;
@@ -90,8 +93,14 @@ Future<void> _upload(String raw) async {
 // ---- Kaydetme ----
 void cloudSave(String raw) {
   // Sıra önemli: önce yerel kayıt ve "gönderilmedi" işareti
-  wsPutString('state', raw).then((_) => wsPutString('dirty', '1')).catchError((_) {});
-  if (!_sync) return;
+  wsPutString('state', raw).then((_) => wsPutString('dirty', '1')).catchError((_) {
+    bulutDurum.value = 'hata';
+  });
+  if (!_sync) {
+    if (bulutDurum.value != 'gitmedi') bulutDurum.value = 'yerel';
+    return;
+  }
+  bulutDurum.value = 'gonderiliyor';
   _pending = raw;
   _timer?.cancel();
   _timer = Timer(const Duration(seconds: 2), _flush);
@@ -112,13 +121,17 @@ Future<void> _flush() async {
       }
     }
     await wsPutString('dirty', '0');
+    if (_pending == null) bulutDurum.value = 'kaydedildi';
   } on _Conflict {
     _sync = false;
+    bulutDurum.value = 'gitmedi';
     web.window.alert('Başka bir cihaz veriyi değiştirmiş. Sayfayı yenileyip hangi verinin kalacağını seçin. Bu değişiklik henüz buluta gitmedi.');
   } on _Denied {
     _sync = false;
+    bulutDurum.value = 'gitmedi';
     web.window.alert('Buluta yazma izni yok. Değişiklikler yalnızca bu tarayıcıda duruyor.');
   } catch (_) {
+    bulutDurum.value = 'bekliyor';
     _timer = Timer(const Duration(seconds: 30), _flush); // bağlantı yoksa tekrar dene
   } finally {
     _busy = false;
@@ -249,6 +262,7 @@ Future<String?> cloudLoad() async {
       final a = await _ask('Buluta ulaşılamadı.\n$e', ['Tekrar dene', 'Çevrimdışı devam et']);
       if (a != 'Tekrar dene') {
         if (_rev != null) _sync = true; // bağlantı gelince gönderilir
+        bulutDurum.value = 'cevrimdisi';
         _listen();
         return local;
       }
@@ -258,6 +272,7 @@ Future<String?> cloudLoad() async {
 
 void _start() {
   _sync = true;
+  bulutDurum.value = 'kaydedildi';
   _listen();
 }
 
