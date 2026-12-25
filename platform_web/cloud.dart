@@ -1,4 +1,4 @@
-// Firebase eşitlemesi (yalnızca web). Auth ve Firestore REST API kullanır.
+// Firebase eşitlemesi (yalnızca web). Firestore REST API kullanır. Giriş yok; linkteki gizli kod (?k=...) yeterlidir.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
@@ -7,16 +7,15 @@ import 'package:http/http.dart' as http;
 import 'package:web/web.dart' as web;
 import 'web_store.dart';
 
-// >>> Firebase konsolu > Proje ayarları bölümünden doldurun <<<
-const _apiKey = '1:198035853354:web:c671a0e525d5b7e4a83353';
-const _projectId = 'talya-hafriyat-9edba';
+// >>> Yalnızca Proje Kimliğini doldurun <<<
+const _projectId = 'BURAYA_PROJECT_ID';
 
 const _root = 'projects/$_projectId/databases/(default)/documents';
 const _api = 'https://firestore.googleapis.com/v1';
 const _chunk = 700000; // Firestore belge sınırı 1 MiB
 
-String? _token, _refresh, _uid, _rev, _pending;
-DateTime _expires = DateTime(2000);
+String? _key, _rev, _pending;
+String get _path => '$_root/paylas/$_key/veri';
 bool _sync = false, _busy = false;
 Timer? _timer;
 
@@ -24,48 +23,9 @@ class _Conflict implements Exception {}
 
 class _Denied implements Exception {}
 
-// ---- Oturum ----
-Future<void> _setSession(String token, String refresh, String uid, String seconds) async {
-  _token = token;
-  _refresh = refresh;
-  _uid = uid;
-  _expires = DateTime.now().add(Duration(seconds: int.parse(seconds) - 60));
-  await wsPutString('refresh', refresh);
-}
-
-Future<String?> _signIn(String mail, String pass) async {
-  try {
-    final r = await http.post(
-        Uri.parse('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=$_apiKey'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'email': mail, 'password': pass, 'returnSecureToken': true}));
-    final j = jsonDecode(r.body);
-    if (r.statusCode != 200) return 'Giriş yapılamadı: ${j['error']?['message']}';
-    await _setSession(j['idToken'], j['refreshToken'], j['localId'], j['expiresIn']);
-    return null;
-  } catch (_) {
-    return 'Bağlantı kurulamadı.';
-  }
-}
-
-// true: oturum geçerli, false: yeniden giriş gerekli. Bağlantı yoksa hata fırlatır.
-Future<bool> _renew() async {
-  if (_token != null && DateTime.now().isBefore(_expires)) return true;
-  final t = _refresh;
-  if (t == null || t.isEmpty) return false;
-  final r = await http.post(Uri.parse('https://securetoken.googleapis.com/v1/token?key=$_apiKey'),
-      body: {'grant_type': 'refresh_token', 'refresh_token': t});
-  if (r.statusCode == 400) return false;
-  if (r.statusCode != 200) throw StateError('Oturum yenilenemedi (${r.statusCode})');
-  final j = jsonDecode(r.body);
-  await _setSession(j['id_token'], j['refresh_token'], j['user_id'], j['expires_in']);
-  return true;
-}
-
 // ---- Firestore ----
 Future<Map<String, dynamic>?> _get(String name) async {
-  if (!await _renew()) throw StateError('Oturum kapalı');
-  final r = await http.get(Uri.parse('$_api/$_root/veri/$name'), headers: {'Authorization': 'Bearer $_token'});
+  final r = await http.get(Uri.parse('$_api/$_path/$name'));
   if (r.statusCode == 404) return null;
   if (r.statusCode == 403) throw _Denied();
   if (r.statusCode != 200) throw StateError('Bulut okunamadı (${r.statusCode})');
@@ -93,7 +53,6 @@ Future<(String, String)?> _download() async {
 
 // Tüm parçalar tek işlemde yazılır. Bulut, bildiğimiz sürümden farklıysa hiçbir şey yazılmaz.
 Future<void> _upload(String raw) async {
-  if (!await _renew()) throw StateError('Oturum kapalı');
   final data = base64Encode(utf8.encode(raw));
   final tag = '${DateTime.now().microsecondsSinceEpoch}';
   final n = (data.length / _chunk).ceil();
@@ -101,7 +60,7 @@ Future<void> _upload(String raw) async {
     for (var i = 0; i < n; i++)
       {
         'update': {
-          'name': '$_root/veri/p$i',
+          'name': '$_path/p$i',
           'fields': {
             'tag': {'stringValue': tag},
             'd': {'stringValue': data.substring(i * _chunk, (i + 1) * _chunk > data.length ? data.length : (i + 1) * _chunk)}
@@ -110,7 +69,7 @@ Future<void> _upload(String raw) async {
       },
     {
       'update': {
-        'name': '$_root/veri/meta',
+        'name': '$_path/meta',
         'fields': {
           'n': {'integerValue': '$n'},
           'tag': {'stringValue': tag}
@@ -120,7 +79,7 @@ Future<void> _upload(String raw) async {
     }
   ];
   final r = await http.post(Uri.parse('$_api/$_root:commit'),
-      headers: {'Authorization': 'Bearer $_token', 'Content-Type': 'application/json'}, body: jsonEncode({'writes': writes}));
+      headers: {'Content-Type': 'application/json'}, body: jsonEncode({'writes': writes}));
   if (r.statusCode == 403) throw _Denied();
   if (r.statusCode == 409 || r.body.contains('FAILED_PRECONDITION')) throw _Conflict();
   if (r.statusCode != 200) throw StateError('Buluta yazılamadı (${r.statusCode})');
@@ -210,54 +169,6 @@ Future<String> _ask(String text, List<String> options) {
   return c.future;
 }
 
-// true: giriş yapıldı, false: eşitlemesiz devam
-Future<bool> _login() {
-  final c = Completer<bool>();
-  final mail = TextEditingController(), pass = TextEditingController();
-  var error = '';
-  var wait = false;
-  runApp(MaterialApp(
-    key: UniqueKey(),
-    debugShowCheckedModeBanner: false,
-    home: Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 360),
-            child: StatefulBuilder(builder: (context, set) {
-              Future<void> go() async {
-                if (wait) return;
-                set(() => wait = true);
-                final e = await _signIn(mail.text.trim(), pass.text);
-                if (e == null) {
-                  c.complete(true);
-                } else {
-                  set(() {
-                    error = e;
-                    wait = false;
-                  });
-                }
-              }
-
-              return Column(mainAxisSize: MainAxisSize.min, children: [
-                const Text('İş Takip – Giriş', style: TextStyle(fontSize: 20)),
-                TextField(controller: mail, decoration: const InputDecoration(labelText: 'E-posta')),
-                TextField(controller: pass, obscureText: true, onSubmitted: (_) => go(), decoration: const InputDecoration(labelText: 'Şifre')),
-                if (error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(error)),
-                const SizedBox(height: 16),
-                FilledButton(onPressed: wait ? null : go, child: const Text('Giriş yap')),
-                TextButton(onPressed: wait ? null : () => c.complete(false), child: const Text('Eşitlemeden devam et')),
-              ]);
-            }),
-          ),
-        ),
-      ),
-    ),
-  ));
-  return c.future;
-}
-
 String _summary(String raw) {
   final j = jsonDecode(raw) as Map<String, dynamic>;
   final isler = (j['isler'] ?? []) as List;
@@ -274,18 +185,23 @@ void _backup(String raw) => wsDownload(utf8.encode(raw), 'yedek_bu_tarayici.json
 // ---- Açılış ----
 Future<String?> cloudLoad() async {
   final local = await wsGetString('state');
-  _refresh = await wsGetString('refresh');
+  final link = Uri.base.queryParameters['k'];
+  if (link != null && link.isNotEmpty) await wsPutString('key', link);
+  _key = await wsGetString('key');
+  if (_key == null) {
+    await _ask('Eşitleme için uygulamayı size verilen tam linkle (sonunda ?k=... olan) açın.', ['Eşitlemeden devam et']);
+    return local;
+  }
   _rev = await wsGetString('rev');
   final dirty = await wsGetString('dirty') == '1';
 
   while (true) {
     try {
-      if (!await _renew() && !await _login()) return local;
       final cloud = await _download();
       if (cloud == null) {
         _rev = null;
         if (local == null) {
-          await _ask('Bulut henüz boş. Önce güncel verinin olduğu tarayıcıda giriş yapıp veriyi yükleyin.', ['Eşitlemeden devam et']);
+          await _ask('Bulut henüz boş. Önce güncel verinin olduğu tarayıcıda tam linki açıp veriyi yükleyin.', ['Eşitlemeden devam et']);
           return null;
         }
         final a = await _ask('Bulut boş. Bu tarayıcıdaki veri yüklensin mi?\n\n${_summary(local)}\n\nYalnızca güncel veri buysa yükleyin.',
@@ -327,7 +243,7 @@ Future<String?> cloudLoad() async {
       _start();
       return raw;
     } on _Denied {
-      final a = await _ask('Bu hesabın izni yok.\nFirestore > yetkililer içine şu adla belge ekleyin:\n$_uid', ['Tekrar dene', 'Eşitlemeden devam et']);
+      final a = await _ask('Erişim reddedildi.\nLinkteki kodu ve yayınlanan Firestore kurallarını kontrol edin.', ['Tekrar dene', 'Eşitlemeden devam et']);
       if (a != 'Tekrar dene') return local;
     } catch (e) {
       final a = await _ask('Buluta ulaşılamadı.\n$e', ['Tekrar dene', 'Çevrimdışı devam et']);
