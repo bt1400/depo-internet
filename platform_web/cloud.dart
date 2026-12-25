@@ -8,8 +8,8 @@ import 'package:web/web.dart' as web;
 import 'web_store.dart';
 
 // >>> Firebase konsolu > Proje ayarları bölümünden doldurun <<<
-const _apiKey = 'BURAYA_API_KEY';
-const _projectId = 'BURAYA_PROJECT_ID';
+const _apiKey = '1:198035853354:web:c671a0e525d5b7e4a83353';
+const _projectId = 'talya-hafriyat-9edba';
 
 const _root = 'projects/$_projectId/databases/(default)/documents';
 const _api = 'https://firestore.googleapis.com/v1';
