@@ -1,8 +1,9 @@
-// WEB (PWA) sürümü: veriler ve fotoğraflar tarayıcı içinde (IndexedDB) saklanır.
+// WEB (PWA) sürümü: veriler tarayıcıda (IndexedDB) ve Firestore'da, fotoğraflar yalnızca tarayıcıda saklanır.
 // Android / Windows sürümünde bu dosyanın yerine lib/platform.dart kullanılır.
 import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:image_picker/image_picker.dart' show XFile;
+import 'cloud.dart';
 import 'inflate.dart';
 import 'web_store.dart';
 
@@ -23,15 +24,13 @@ Future<String?> loadStateRaw() async {
     _photos
       ..clear()
       ..addAll(all);
-    return await wsGetString('state');
+    return await cloudLoad();
   } catch (_) {
     return null;
   }
 }
 
-void saveStateRaw(String raw) {
-  wsPutString('state', raw).catchError((_) {});
-}
+void saveStateRaw(String raw) => cloudSave(raw);
 
 // ---- Fotoğraflar ----
 bool photoExists(String? p) => _photos.containsKey(fp(p));
