@@ -914,7 +914,7 @@ class EmptyState extends StatelessWidget {
                   scale: t.clamp(0.0, 1.3).toDouble(),
                   child: Container(padding: const EdgeInsets.all(18), decoration: BoxDecoration(color: amber.withAlpha(30), shape: BoxShape.circle), child: Icon(icon, size: 40, color: amber))),
               const SizedBox(height: 12),
-              Opacity(opacity: t.clamp(0.0, 1.3).toDouble(), child: Text(text, textAlign: TextAlign.center, style: const TextStyle(color: grey))),
+              Opacity(opacity: t.clamp(0.0, 1.0).toDouble(), child: Text(text, textAlign: TextAlign.center, style: const TextStyle(color: grey))),
             ]),
           ),
         ),
