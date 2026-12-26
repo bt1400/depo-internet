@@ -185,7 +185,8 @@ class MStat {
 
 class Store extends ChangeNotifier {
   List<R> isler = [], giderler = [], mazot = [];
-  List<R> cop = [], gecmis = [];
+  List<R> cop = [], gecmis = [], notlar = [];
+  List<R> get notUyari => notlar.where((r) => r['bitti'] != '1' && gunKala(r['tarih']) <= 0).toList()..sort(cmpDate);
   Map<String, Map<String, R>> _onceki = {};
   List<String> musteriler = [], makinalar = [];
   List<R> bakim = [];
@@ -327,8 +328,8 @@ class Store extends ChangeNotifier {
   Future<void> load() async {
     var raw = await loadStateRaw() ?? '';
     if (raw.isEmpty) {
+      // Başlangıç verisi kaydedilmez; ilk gerçek değişiklikte yazılır
       raw = await rootBundle.loadString('assets/data.json');
-      saveStateRaw(raw);
     }
     _parse(raw);
   }
@@ -364,6 +365,7 @@ class Store extends ChangeNotifier {
     soz = lm('soz');
     cop = lr('cop');
     gecmis = lr('gecmis');
+    notlar = lr('notlar');
     for (final l in izlenen.values) {
       for (final r in l) {
         r['id'] ??= id();
@@ -372,10 +374,10 @@ class Store extends ChangeNotifier {
     _onceki = _kopya();
   }
 
-  String export() => jsonEncode({'isler': isler, 'giderler': giderler, 'mazot': mazot, 'musteriler': musteriler, 'makinalar': makinalar, 'bakim': bakim, 'telefon': telefon, 'foto': foto, 'ayar': ayar, 'gkat': gKat, 'mkat': mKat, 'renk': renk, 'gkatl': gKatList, 'mkatl': mKatList, 'isfoto': isFoto, 'personel': personel, 'puantaj': puantaj, 'puantur': puanTur, 'cek': cek, 'belge': belge, 'avans': avans, 'soz': soz, 'cop': cop, 'gecmis': gecmis});
+  String export() => jsonEncode({'isler': isler, 'giderler': giderler, 'mazot': mazot, 'musteriler': musteriler, 'makinalar': makinalar, 'bakim': bakim, 'telefon': telefon, 'foto': foto, 'ayar': ayar, 'gkat': gKat, 'mkat': mKat, 'renk': renk, 'gkatl': gKatList, 'mkatl': mKatList, 'isfoto': isFoto, 'personel': personel, 'puantaj': puantaj, 'puantur': puanTur, 'cek': cek, 'belge': belge, 'avans': avans, 'soz': soz, 'cop': cop, 'gecmis': gecmis, 'notlar': notlar});
 
   // Çöp kutusu ve geçmişin takip ettiği listeler
-  Map<String, List<R>> get izlenen => {'isler': isler, 'giderler': giderler, 'mazot': mazot, 'bakim': bakim, 'personel': personel, 'cek': cek, 'belge': belge, 'avans': avans, 'puantaj': puantaj};
+  Map<String, List<R>> get izlenen => {'isler': isler, 'giderler': giderler, 'mazot': mazot, 'bakim': bakim, 'personel': personel, 'cek': cek, 'belge': belge, 'avans': avans, 'puantaj': puantaj, 'notlar': notlar};
 
   Map<String, Map<String, R>> _kopya() => {
         for (final e in izlenen.entries) e.key: {for (final r in e.value) r['id'] ?? '': R.from(r)}
@@ -1347,10 +1349,41 @@ Widget brandBand(BuildContext c, double kalan, String donem) {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await S.load();
+  try {
+    await S.load();
+  } catch (e) {
+    runApp(AcilisHatasi('$e'));
+    return;
+  }
   await Nat.init();
   planlaBildirim();
   runApp(const App());
+}
+
+// Veri okunamazsa uygulama açılmaz ve hiçbir şey kaydedilmez
+class AcilisHatasi extends StatelessWidget {
+  final String hata;
+  const AcilisHatasi(this.hata, {super.key});
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          body: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.error_outline, size: 48, color: red),
+                const SizedBox(height: 12),
+                const Text('Veriler okunamadı. Hiçbir şey silinmedi ve kaydedilmedi.', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 8),
+                Text(hata, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: grey)),
+                const SizedBox(height: 16),
+                const FilledButton(onPressed: main, child: Text('Tekrar dene')),
+              ]),
+            ),
+          ),
+        ),
+      );
 }
 
 class App extends StatelessWidget {
@@ -1492,7 +1525,7 @@ class _HomeState extends State<Home> {
               [1, Icons.agriculture_outlined, Icons.agriculture, 'İşler', 0],
               [3, Icons.groups_outlined, Icons.groups, 'Müşteri', S.gecAlacak.length],
               [2, Icons.local_gas_station_outlined, Icons.local_gas_station, 'Mazot', 0],
-              [-1, Icons.menu, Icons.menu_open, 'Diğer', S.belgeUyari.length + S.dueCount],
+              [-1, Icons.menu, Icons.menu_open, 'Diğer', S.belgeUyari.length + S.dueCount + S.notUyari.length],
             ];
             final digerSecili = !const [0, 1, 2, 3].contains(i);
             return Material(
@@ -1551,6 +1584,7 @@ class _HomeState extends State<Home> {
                 sec(Icons.payments, 'Gider', () => setState(() => i = 6)),
                 sec(Icons.event_available, 'Puantaj', () => setState(() => i = 7)),
                 const Divider(height: 1),
+                sec(Icons.checklist, 'Notlar ve yapılacaklar', () => push(c, const NotlarPage()), S.notUyari.length),
                 sec(Icons.search, 'Genel arama', () => push(c, const GenelAramaPage())),
                 sec(Icons.history, 'Kayıt geçmişi', () => push(c, const GecmisPage())),
                 sec(Icons.delete_outline, 'Çöp kutusu', () => push(c, const CopPage()), S.cop.length),
@@ -2029,8 +2063,29 @@ class _FormState extends State<_FormSheet> {
 }
 
 Future<void> editRec(BuildContext c, List<R> list, String title, List<Fld> fl, {R? rec, R? defaults}) async {
-  final res = await showForm(c, rec == null ? 'Yeni $title' : '$title düzenle', fl, rec ?? defaults ?? {}, canDelete: rec != null);
+  var res = await showForm(c, rec == null ? 'Yeni $title' : '$title düzenle', fl, rec ?? defaults ?? {}, canDelete: rec != null);
+  // Yeni kayıt eskisine çok benziyorsa sor
+  while (res != null && rec == null) {
+    final benzer = benzerKayit(list, {...?defaults, ...res});
+    if (benzer == null) break;
+    if (!c.mounted) return;
+    final secim = await showDialog<String>(
+        context: c,
+        builder: (d) => AlertDialog(
+              title: const Text('Bu kayıt zaten var gibi'),
+              content: Text(kayitOzet(identical(list, S.isler) ? 'isler' : (identical(list, S.giderler) ? 'giderler' : 'mazot'), benzer)),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(d), child: const Text('Vazgeç')),
+                TextButton(onPressed: () => Navigator.pop(d, 'duzenle'), child: const Text('Forma dön')),
+                FilledButton(onPressed: () => Navigator.pop(d, 'kaydet'), child: const Text('Yine de kaydet')),
+              ],
+            ));
+    if (secim == 'kaydet') break;
+    if (secim != 'duzenle' || !c.mounted) return;
+    res = await showForm(c, 'Yeni $title', fl, res);
+  }
   if (res == null) return;
+  if (identical(list, S.notlar) && res['_del'] != '1' && (res['metin'] ?? '').isEmpty) return;
   if (res['kdv'] == '1' && (res['kdv_oran'] ?? '').isNotEmpty) S.ayar['kdv_oran'] = res['kdv_oran']!;
   if (res['_del'] == '1') {
     final idx = rec == null ? -1 : list.indexOf(rec);
@@ -7287,6 +7342,7 @@ Widget uyariBannerlari() => Builder(builder: (c) {
       return Column(children: [
         if (cu.isNotEmpty) _ban(Icons.request_page, orange, '${cu.length} çek/senedin vadesi yaklaştı veya geçti (${tl(sum(cu, (r) => toD(r['tutar'])))}).', () => goTab?.call(8)),
         if (bu.isNotEmpty) _ban(Icons.badge, red, '${bu.length} makina belgesinin (muayene, sigorta…) süresi dolmak üzere veya doldu.', () => push(c, const BelgePage())),
+        if (S.notUyari.isNotEmpty) _ban(Icons.checklist, orange, '${S.notUyari.length} not: ${S.notUyari.take(3).map((r) => r['metin']).join(', ')}', () => push(c, const NotlarPage())),
         if (sg.isNotEmpty) _ban(Icons.event_note, blue, '${sg.length} müşterinin ödeme sözü günü geldi.', () => push(c, const TahsilatPage())),
         if (S.isler.isNotEmpty && (ys == null || ys.isEmpty || daysSince(ys) >= 7)) _ban(Icons.cloud_upload_outlined, grey, ys == null || ys.isEmpty ? 'Henüz yedek almadınız. Dokunup yedeği alın.' : 'Son yedekten ${daysSince(ys)} gün geçti. Dokunup yedeği alın.', () => yedekAl(c)),
       ]);
@@ -7862,16 +7918,16 @@ class BulutSeridi extends StatelessWidget {
 }
 
 // ============================ ÇÖP KUTUSU / GEÇMİŞ / ARAMA ============================
-const listeAd = {'isler': 'İş / tahsilat', 'giderler': 'Gider', 'mazot': 'Mazot', 'bakim': 'Bakım', 'personel': 'Personel', 'cek': 'Çek / senet', 'belge': 'Belge', 'avans': 'Avans', 'puantaj': 'Puantaj'};
+const listeAd = {'isler': 'İş / tahsilat', 'giderler': 'Gider', 'mazot': 'Mazot', 'bakim': 'Bakım', 'personel': 'Personel', 'cek': 'Çek / senet', 'belge': 'Belge', 'avans': 'Avans', 'puantaj': 'Puantaj', 'notlar': 'Not'};
 
 const alanAd = {
   'musteri': 'Müşteri', 'tarih': 'Tarih', 'makina': 'Makina', 'miktar': 'Saat / sefer', 'ucret': 'Birim ücret', 'alinan': 'Alınan', 'aciklama': 'Açıklama',
   'kalem': 'Kalem', 'tutar': 'Tutar', 'litre': 'Litre', 'tur': 'Tür', 'operator': 'Operatör', 'santiye': 'Şantiye', 'malzeme': 'Malzeme', 'kdv': 'KDV',
-  'kdv_oran': 'KDV oranı', 'ad': 'Ad', 'gorev': 'Görev', 'tel': 'Telefon', 'durum': 'Durum', 'vade': 'Vade', 'bitis': 'Bitiş', 'not': 'Not', 'kmak': 'Gider makinası', 'tip': 'Gider türü', 'mz': 'Mazot ödemesi'
+  'kdv_oran': 'KDV oranı', 'ad': 'Ad', 'gorev': 'Görev', 'tel': 'Telefon', 'durum': 'Durum', 'vade': 'Vade', 'bitis': 'Bitiş', 'not': 'Not', 'kmak': 'Gider makinası', 'tip': 'Gider türü', 'mz': 'Mazot ödemesi', 'metin': 'Not', 'bitti': 'Tamamlandı'
 };
 
 String kayitOzet(String liste, R r) {
-  final ad = ['musteri', 'kalem', 'makina', 'ad', 'tur'].map((k) => r[k] ?? '').firstWhere((v) => v.isNotEmpty, orElse: () => '');
+  final ad = ['metin', 'musteri', 'kalem', 'makina', 'ad', 'tur'].map((k) => r[k] ?? '').firstWhere((v) => v.isNotEmpty, orElse: () => '');
   final tutar = liste == 'isler' ? (borc(r) > 0 ? tl(borc(r)) : tl(toD(r['alinan']))) : (toD(r['tutar']) > 0 ? tl(toD(r['tutar'])) : ((r['litre'] ?? '').isEmpty ? '' : '${r['litre']} L'));
   return [listeAd[liste] ?? liste, ad, dshow(r['tarih']), tutar].where((e) => e.isNotEmpty).join(' · ');
 }
@@ -7996,6 +8052,7 @@ class _AramaState extends State<GenelAramaPage> {
         List<R> bul(List<R> l) => l.where((r) => _uyar([...r.entries.where((e) => e.key != 'id' && e.key != 'pid').map((e) => e.value), dshow(r['tarih'])])).toList()..sort((a, b) => cmpDate(b, a));
 
         if (q.trim().length >= 2) {
+          grup('Notlar', [for (final r in bul(S.notlar)) _satir(Icons.checklist, r['metin'] ?? '', dshow(r['tarih']), () => editRec(c, S.notlar, 'not', notFl, rec: r))]);
           grup('Müşteriler', [for (final n in S.musteriler.where((n) => _uyar([n, S.telefon[norm(n)] ?? '']))) _satir(Icons.person, n, 'Kalan ${tl(S.cust[norm(n)]?.kalan ?? 0)}', () => push(c, MusteriDetay(n)))]);
           grup('Makinalar', [for (final n in S.makinalar.where((n) => _uyar([n]))) _satir(Icons.precision_manufacturing, n, '', () => push(c, MakinaDetay(n)))]);
           grup('İş ve tahsilat', [for (final r in bul(S.isler)) jobRec(c, r)]);
@@ -8021,6 +8078,66 @@ class _AramaState extends State<GenelAramaPage> {
                   : (out.isEmpty ? const EmptyState('Sonuç bulunamadı') : ListView(padding: const EdgeInsets.fromLTRB(12, 0, 12, 40), children: out)),
             ),
           ]),
+        );
+      });
+}
+
+// Aynı gün, aynı kişi/kalem ve aynı tutarla girilmiş kayıt
+R? benzerKayit(List<R> list, R n) {
+  bool ayni(R r, String k) => norm(r[k] ?? '') == norm(n[k] ?? '');
+  bool sayi(double a, double b) => (a - b).abs() < 0.01;
+  for (final r in list) {
+    if (!ayni(r, 'tarih')) continue;
+    if (identical(list, S.isler)) {
+      if ((borc(n) > 0 || toD(n['alinan']) > 0) && ayni(r, 'musteri') && sayi(borc(r), borc(n)) && sayi(toD(r['alinan']), toD(n['alinan']))) return r;
+    } else if (identical(list, S.giderler)) {
+      if (toD(n['tutar']) > 0 && ayni(r, 'kalem') && sayi(toD(r['tutar']), toD(n['tutar']))) return r;
+    } else if (identical(list, S.mazot)) {
+      if (toD(n['litre']) > 0 && ayni(r, 'tur') && ayni(r, 'makina') && sayi(toD(r['litre']), toD(n['litre']))) return r;
+    }
+  }
+  return null;
+}
+
+// ============================ NOTLAR ============================
+const List<Fld> notFl = [Fld('metin', 'Not / yapılacak iş', 'm'), Fld('tarih', 'Hatırlatma tarihi', 'd')];
+
+class NotlarPage extends StatelessWidget {
+  const NotlarPage({super.key});
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: S,
+      builder: (c, _) {
+        final l = [...S.notlar]..sort((a, b) {
+            final x = (a['bitti'] == '1' ? 1 : 0) - (b['bitti'] == '1' ? 1 : 0);
+            return x != 0 ? x : cmpDate(a, b);
+          });
+        return Scaffold(
+          appBar: AppBar(title: const Text('Notlar ve yapılacaklar')),
+          floatingActionButton: FloatingActionButton(onPressed: () => editRec(c, S.notlar, 'not', notFl), child: const Icon(Icons.add)),
+          body: l.isEmpty
+              ? const EmptyState('Henüz not yok. Sağ alttaki + ile ekleyin.', icon: Icons.checklist)
+              : ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 90), children: [
+                  for (final r in l)
+                    Box(
+                      pad: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                      onTap: () => editRec(c, S.notlar, 'not', notFl, rec: r),
+                      child: Row(children: [
+                        Checkbox(
+                            value: r['bitti'] == '1',
+                            onChanged: (v) {
+                              r['bitti'] = v == true ? '1' : '';
+                              S.commit();
+                            }),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(r['metin'] ?? '', style: TextStyle(fontWeight: FontWeight.w600, decoration: r['bitti'] == '1' ? TextDecoration.lineThrough : null)),
+                            Text(dshow(r['tarih']), style: TextStyle(fontSize: 12, color: r['bitti'] != '1' && gunKala(r['tarih']) <= 0 ? red : grey)),
+                          ]),
+                        ),
+                      ]),
+                    ),
+                ]),
         );
       });
 }

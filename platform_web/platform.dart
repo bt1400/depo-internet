@@ -20,16 +20,15 @@ final Map<String, Uint8List> _photos = <String, Uint8List>{};
 
 // ---- Ana veri ----
 Future<String?> loadStateRaw() async {
+  // Okuma hatası burada yutulmaz: null dönerse uygulama "veri yok" sanır
+  await wsOpen();
   try {
-    await wsOpen();
     final all = await wsAllBytes(_photoPrefix);
     _photos
       ..clear()
       ..addAll(all);
-    return await cloudLoad();
-  } catch (_) {
-    return null;
-  }
+  } catch (_) {} // fotoğraflar okunamazsa kayıtlar yine açılır
+  return await cloudLoad();
 }
 
 void saveStateRaw(String raw) => cloudSave(raw);

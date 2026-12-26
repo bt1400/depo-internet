@@ -197,7 +197,15 @@ void _backup(String raw) => wsDownload(utf8.encode(raw), 'yedek_bu_tarayici.json
 
 // ---- Açılış ----
 Future<String?> cloudLoad() async {
-  final local = await wsGetString('state');
+  var local = await wsGetString('state');
+  if (local != null) {
+    try {
+      jsonDecode(local) as Map<String, dynamic>;
+    } catch (_) {
+      _backup(local); // bozuk yerel veri dosya olarak indirilir, buluta gönderilmez
+      local = null;
+    }
+  }
   final link = Uri.base.queryParameters['k'];
   if (link != null && link.isNotEmpty) await wsPutString('key', link);
   _key = await wsGetString('key');
@@ -261,6 +269,7 @@ Future<String?> cloudLoad() async {
     } catch (e) {
       final a = await _ask('Buluta ulaşılamadı.\n$e', ['Tekrar dene', 'Çevrimdışı devam et']);
       if (a != 'Tekrar dene') {
+        if (local == null) throw StateError('Bu cihazda kayıtlı veri yok. İnternete bağlanıp tekrar deneyin.');
         if (_rev != null) _sync = true; // bağlantı gelince gönderilir
         bulutDurum.value = 'cevrimdisi';
         _listen();
