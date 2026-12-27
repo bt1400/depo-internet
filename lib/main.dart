@@ -1543,7 +1543,7 @@ class _HomeState extends State<Home> {
             final ana = <List<Object>>[
               [0, Icons.dashboard_outlined, Icons.dashboard, 'Özet', 0],
               for (final n in secili) [n, sekmeler[n]!.$1, sekmeler[n]!.$2, sekmeler[n]!.$3, sekmeUyari(n)],
-              [-1, Icons.menu, Icons.menu_open, 'Diğer', S.notUyari.length + [for (final n in sekmeler.keys) if (!secili.contains(n)) sekmeUyari(n)].fold<int>(0, (a, v) => a + v)],
+              [-1, Icons.menu, Icons.menu_open, 'Diğer', (digerGizli('notlar') ? 0 : S.notUyari.length) + [for (final n in sekmeler.keys) if (!secili.contains(n) && !digerGizli('e$n')) sekmeUyari(n)].fold<int>(0, (a, v) => a + v)],
             ];
             final digerSecili = i != 0 && !secili.contains(i);
             return Material(
@@ -1598,15 +1598,15 @@ class _HomeState extends State<Home> {
             child: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 for (final n in sekmeler.keys)
-                  if (!altMenu().contains(n)) sec(sekmeler[n]!.$2, sekmeler[n]!.$3, () => setState(() => i = n), sekmeUyari(n)),
+                  if (!altMenu().contains(n) && !digerGizli('e$n')) sec(sekmeler[n]!.$2, sekmeler[n]!.$3, () => setState(() => i = n), sekmeUyari(n)),
                 const Divider(height: 1),
-                sec(Icons.description_outlined, 'Fatura takibi', () => push(c, const FaturaPage())),
-                sec(Icons.event_busy, 'Boş gün raporu', () => push(c, const BosGunPage())),
-                sec(Icons.today, 'Gün sonu özeti', () => push(c, const GunSonuPage())),
-                sec(Icons.slideshow, 'Aylık / yıllık sunum', () => sunumSec(c)),
-                sec(Icons.checklist, 'Notlar ve yapılacaklar', () => push(c, const NotlarPage()), S.notUyari.length),
-                sec(Icons.history, 'Kayıt geçmişi', () => push(c, const GecmisPage())),
-                sec(Icons.delete_outline, 'Çöp kutusu', () => push(c, const CopPage()), S.cop.length),
+                if (!digerGizli('fatura')) sec(Icons.description_outlined, 'Fatura takibi', () => push(c, const FaturaPage())),
+                if (!digerGizli('bosgun')) sec(Icons.event_busy, 'Boş gün raporu', () => push(c, const BosGunPage())),
+                if (!digerGizli('gunsonu')) sec(Icons.today, 'Gün sonu özeti', () => push(c, const GunSonuPage())),
+                if (!digerGizli('sunum')) sec(Icons.slideshow, 'Aylık / yıllık sunum', () => sunumSec(c)),
+                if (!digerGizli('notlar')) sec(Icons.checklist, 'Notlar ve yapılacaklar', () => push(c, const NotlarPage()), S.notUyari.length),
+                if (!digerGizli('gecmis')) sec(Icons.history, 'Kayıt geçmişi', () => push(c, const GecmisPage())),
+                if (!digerGizli('cop')) sec(Icons.delete_outline, 'Çöp kutusu', () => push(c, const CopPage()), S.cop.length),
               ]),
             ),
           );
@@ -9426,6 +9426,16 @@ List<int> altMenu() {
 
 int sekmeUyari(int n) => n == 3 ? S.gecAlacak.length : (n == 4 ? S.belgeUyari.length : (n == 5 ? S.dueCount : 0));
 
+// Diğer menüsünden gizlenenler. Alt menüde olmayan ekranlar 'e<sıra>' adıyla tutulur
+const digerAdlari = <String, String>{
+  'fatura': 'Fatura takibi', 'bosgun': 'Boş gün raporu', 'gunsonu': 'Gün sonu özeti', 'sunum': 'Aylık / yıllık sunum',
+  'notlar': 'Notlar ve yapılacaklar', 'gecmis': 'Kayıt geçmişi', 'cop': 'Çöp kutusu',
+};
+
+Set<String> digerGizliler() => (S.ayar['diger_gizli'] ?? '').split(',').where((e) => e.isNotEmpty).toSet();
+
+bool digerGizli(String ad) => digerGizliler().contains(ad);
+
 bool uyariAcik(String ad) => S.ayar['uy_$ad'] != '0';
 
 int get sunumGunu => (int.tryParse(S.ayar['sunum_gun'] ?? '') ?? 3).clamp(1, 28);
@@ -9464,6 +9474,22 @@ List<Widget> ekAyarlar(VoidCallback yenile) {
             onSelected: !menu.contains(e.key) && menu.length >= 3 ? null : (v) => kaydet('alt_menu', (v ? [...menu, e.key] : menu.where((n) => n != e.key)).join(','))),
     ]),
     const Text('Başka ekran eklemek için önce seçili birini kaldırın. Sıra, seçtiğiniz sıradır.', style: TextStyle(fontSize: 12, color: grey)),
+    baslik('Diğer menüsünde gösterilecekler'),
+    for (final e in <String, String>{
+      for (final s in sekmeler.entries)
+        if (!menu.contains(s.key)) 'e${s.key}': s.value.$3,
+      ...digerAdlari,
+    }.entries)
+      SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: Text(e.value),
+          value: !digerGizli(e.key),
+          onChanged: (v) {
+            final l = digerGizliler()..remove(e.key);
+            if (!v) l.add(e.key);
+            kaydet('diger_gizli', l.join(','));
+          }),
     baslik('Özet ekranındaki uyarılar'),
     for (final e in uyariAdlari.entries)
       SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, title: Text(e.value), value: uyariAcik(e.key), onChanged: (v) => kaydet('uy_${e.key}', v ? '1' : '0')),
