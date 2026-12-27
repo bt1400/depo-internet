@@ -90,7 +90,7 @@ String todayIso() => DateTime.now().toIso8601String().substring(0, 10);
 int yr(R r) => int.tryParse((r['tarih'] ?? '').length >= 4 ? r['tarih']!.substring(0, 4) : '') ?? 0;
 int mon(R r) => int.tryParse((r['tarih'] ?? '').length >= 7 ? r['tarih']!.substring(5, 7) : '') ?? 0;
 double borcNet(R r) => qty(r['miktar'] ?? '') * toD(r['ucret']); // KDV hariç
-double kdvTutar(R r) => r['kdv'] == '1' ? borcNet(r) * toD(r['kdv_oran']) / 100 : 0; // KDV tutarı
+double kdvTutar(R r) => r['kdv'] == '1' ? borcNet(r) * toD(r['kdv_oran']) / 100 : toD(r['fatura_kdv']); // KDV tutarı (işte veya faturada eklenen)
 double indirimTutar(R r) => toD(r['indirim']); // küsurat / hesap kapatma indirimi
 double borc(R r) => borcNet(r) + kdvTutar(r) - indirimTutar(r); // müşterinin ödeyeceği (KDV varsa dahil, indirim düşülmüş)
 double faturaKesilen(R r) {
@@ -5302,13 +5302,14 @@ class IsDetayPage extends StatelessWidget {
             IconButton(
                 icon: const Icon(Icons.copy_all_outlined),
                 tooltip: 'Bu işi kopyala (yeni iş)',
-                onPressed: () => editRec(c, S.isler, 'iş', isFl(), defaults: {for (final e in r.entries) if (!{'id', 'alinan', 'tarih', 'aciklama', 'fatura', 'fatura_tutar', 'fatura_no', 'fatura_yok'}.contains(e.key)) e.key: e.value})),
+                onPressed: () => editRec(c, S.isler, 'iş', isFl(), defaults: {for (final e in r.entries) if (!{'id', 'alinan', 'tarih', 'aciklama', 'fatura', 'fatura_tutar', 'fatura_no', 'fatura_yok', 'fatura_kdv'}.contains(e.key)) e.key: e.value})),
             IconButton(icon: const Icon(Icons.edit_outlined), tooltip: 'Düzenle / sil', onPressed: () => editRec(c, S.isler, 'iş', isFl(), rec: r)),
           ]),
           body: ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 40), children: [
             Box(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('${r['makina'] ?? ''} · ${r['miktar'] ?? ''} × ${f2(toD(r['ucret']))} ₺', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                if (r['kdv'] != '1' && toD(r['fatura_kdv']) > 0) Text('Faturada eklenen KDV: ${tl(toD(r['fatura_kdv']))}', style: const TextStyle(fontSize: 12.5, color: orange, fontWeight: FontWeight.w600)),
                 if (r['kdv'] == '1') Text('KDV %${f2(toD(r['kdv_oran']))}: ${tl(kdvTutar(r))} · KDV hariç ${tl(borcNet(r))}', style: const TextStyle(fontSize: 12.5, color: orange, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 2),
                 Text('${dshow(r['tarih'])}${(r['operator'] ?? '').isEmpty ? '' : ' · 👷 ${r['operator']}'}${isEk(r)}${(r['aciklama'] ?? '').isEmpty ? '' : '\n${r['aciklama']}'}', style: const TextStyle(color: grey)),
@@ -5809,7 +5810,7 @@ String waEkstre(String name, {int maxRows = 25}) {
     b.writeln();
     b.writeln('*İş detayı${cut > 0 ? ' (son $maxRows iş)' : ''}:*');
     for (final r in jobs.skip(cut)) {
-      b.writeln('• ${dshow(r['tarih'])} ${r['makina'] ?? ''} ${r['miktar'] ?? ''} × ${f2(toD(r['ucret']))} = ${tl(borc(r))}${r['kdv'] == '1' ? ' (KDV %${f2(toD(r['kdv_oran']))} dahil)' : ''}${toD(r['alinan']) > 0 ? ' (ödenen ${tl(toD(r['alinan']))})' : ''}');
+      b.writeln('• ${dshow(r['tarih'])} ${r['makina'] ?? ''} ${r['miktar'] ?? ''} × ${f2(toD(r['ucret']))} = ${tl(borc(r))}${r['kdv'] == '1' ? ' (KDV %${f2(toD(r['kdv_oran']))} dahil)' : (kdvTutar(r) > 0 ? ' (KDV ${tl(kdvTutar(r))} dahil)' : '')}${toD(r['alinan']) > 0 ? ' (ödenen ${tl(toD(r['alinan']))})' : ''}');
     }
   }
   if (pays.isNotEmpty) {
@@ -8035,7 +8036,7 @@ const listeAd = {'isler': 'İş / tahsilat', 'giderler': 'Gider', 'mazot': 'Mazo
 const alanAd = {
   'musteri': 'Müşteri', 'tarih': 'Tarih', 'makina': 'Makina', 'miktar': 'Saat / sefer', 'ucret': 'Birim ücret', 'alinan': 'Alınan', 'aciklama': 'Açıklama',
   'kalem': 'Kalem', 'tutar': 'Tutar', 'litre': 'Litre', 'tur': 'Tür', 'operator': 'Operatör', 'santiye': 'Şantiye', 'malzeme': 'Malzeme', 'kdv': 'KDV',
-  'kdv_oran': 'KDV oranı', 'ad': 'Ad', 'gorev': 'Görev', 'tel': 'Telefon', 'durum': 'Durum', 'vade': 'Vade', 'bitis': 'Bitiş', 'not': 'Not', 'kmak': 'Gider makinası', 'tip': 'Gider türü', 'mz': 'Mazot ödemesi', 'metin': 'Not', 'bitti': 'Tamamlandı', 'indirim': 'İndirim', 'fatura': 'Fatura (tamamı)', 'fatura_tutar': 'Faturalanan tutar', 'fatura_no': 'Fatura no', 'fatura_yok': 'Fatura kesilmeyecek'
+  'kdv_oran': 'KDV oranı', 'ad': 'Ad', 'gorev': 'Görev', 'tel': 'Telefon', 'durum': 'Durum', 'vade': 'Vade', 'bitis': 'Bitiş', 'not': 'Not', 'kmak': 'Gider makinası', 'tip': 'Gider türü', 'mz': 'Mazot ödemesi', 'metin': 'Not', 'bitti': 'Tamamlandı', 'indirim': 'İndirim', 'fatura': 'Fatura (tamamı)', 'fatura_tutar': 'Faturalanan tutar', 'fatura_no': 'Fatura no', 'fatura_yok': 'Fatura kesilmeyecek', 'fatura_kdv': 'Faturada eklenen KDV'
 };
 
 String kayitOzet(String liste, R r) {
@@ -8319,16 +8320,105 @@ Future<void> hesapKapat(BuildContext c, String name, double kalan) async {
 }
 
 // ============================ FATURA TAKİBİ ============================
-Future<void> faturaEkle(BuildContext c, R r) async {
-  final kalan = borc(r) - faturaKesilen(r);
-  final res = await showForm(c, 'Fatura ekle · faturasız ${tl(kalan)}', const [Fld('tutar', 'Kesilen fatura tutarı (₺)', 'n')], {'tutar': f2(kalan)});
-  if (res == null) return;
-  final t = toD(res['tutar']);
-  if (t <= 0) return;
-  final toplam = faturaKesilen(r) + t;
-  r['fatura_tutar'] = f2(toplam);
-  if (toplam >= borc(r) - 0.5) r['fatura'] = '1';
+Future<void> faturaEkle(BuildContext c, R r) => faturaKes(c, [r]);
+
+// Bir veya birkaç işe fatura keser; istenirse KDV ekleyip iş tutarını artırır
+Future<void> faturaKes(BuildContext c, List<R> isler) async {
+  final kalanlar = [for (final r in isler) borc(r) - faturaKesilen(r)];
+  final tek = isler.length == 1;
+  final kdvsiz = isler.where((r) => r['kdv'] != '1').length; // KDV eklenebilecek işler
+  final tutarC = TextEditingController(text: tek ? f2(kalanlar.first) : '');
+  final oranC = TextEditingController(text: S.ayar['kdv_oran'] ?? '20');
+  var kdvEkle = false;
+  // Her iş için (fatura matrahı, eklenecek KDV)
+  List<(double, double)> hesap() {
+    final oran = toD(oranC.text);
+    return [
+      for (var i = 0; i < isler.length; i++)
+        () {
+          var t = tek ? toD(tutarC.text) : kalanlar[i];
+          if (t > kalanlar[i]) t = kalanlar[i];
+          if (t < 0) t = 0.0;
+          final k = kdvEkle && isler[i]['kdv'] != '1' ? (t * oran).roundToDouble() / 100 : 0.0;
+          return (t, k);
+        }()
+    ];
+  }
+
+  final ok = await showDialog<bool>(
+      context: c,
+      builder: (d) => StatefulBuilder(builder: (d, yenile) {
+            final h = hesap();
+            final matrah = h.fold<double>(0.0, (a, x) => a + x.$1);
+            final kdv = h.fold<double>(0.0, (a, x) => a + x.$2);
+            return AlertDialog(
+              title: Text(tek ? 'Fatura kes' : '${isler.length} işe fatura kes'),
+              content: SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(isler.first['musteri'] ?? 'Belirsiz', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  if (tek)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: TextField(
+                          controller: tutarC,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          onChanged: (_) => yenile(() {}),
+                          decoration: InputDecoration(labelText: 'Fatura tutarı (₺)', helperText: 'Faturasız kalan: ${tl(kalanlar.first)}', border: const OutlineInputBorder())),
+                    ),
+                  if (kdvsiz > 0)
+                    CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        title: const Text('KDV ekle (fiyat artar)'),
+                        value: kdvEkle,
+                        onChanged: (v) => yenile(() => kdvEkle = v == true)),
+                  if (kdvEkle)
+                    TextField(
+                        controller: oranC,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        onChanged: (_) => yenile(() {}),
+                        decoration: const InputDecoration(labelText: 'KDV oranı (%)', border: OutlineInputBorder())),
+                  if (kdvsiz < isler.length) Padding(padding: const EdgeInsets.only(top: 6), child: Text('${isler.length - kdvsiz} işte KDV zaten var, tekrar eklenmez.', style: const TextStyle(fontSize: 12, color: grey))),
+                  const SizedBox(height: 10),
+                  Text('Tutar: ${tl(matrah)}'),
+                  if (kdv > 0) Text('Eklenen KDV: ${tl(kdv)}', style: const TextStyle(color: orange)),
+                  Text('Fatura toplamı: ${tl(matrah + kdv)}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                ]),
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Vazgeç')),
+                FilledButton(onPressed: matrah > 0 ? () => Navigator.pop(d, true) : null, child: const Text('Fatura kes')),
+              ],
+            );
+          }));
+  if (ok != true || !c.mounted) return;
+  final h = hesap();
+  const alanlar = ['fatura', 'fatura_tutar', 'fatura_kdv'];
+  final eski = [
+    for (final r in isler) {for (final k in alanlar) k: r[k] ?? ''}
+  ];
+  for (var i = 0; i < isler.length; i++) {
+    final r = isler[i];
+    final (t, k) = h[i];
+    if (t <= 0) continue;
+    final onceki = faturaKesilen(r);
+    if (k > 0) r['fatura_kdv'] = f2(toD(r['fatura_kdv']) + k);
+    r['fatura_tutar'] = f2(onceki + t + k);
+    if (onceki + t + k >= borc(r) - 0.5) r['fatura'] = '1';
+  }
+  if (kdvEkle) S.ayar['kdv_oran'] = oranC.text.trim();
   S.commit();
+  ScaffoldMessenger.of(c).showSnackBar(SnackBar(
+      content: Text('${isler.length} işe fatura kesildi'),
+      duration: const Duration(seconds: 6),
+      action: SnackBarAction(
+          label: 'GERİ AL',
+          onPressed: () {
+            for (var i = 0; i < isler.length; i++) {
+              isler[i].addAll(eski[i]);
+            }
+            S.commit();
+          })));
 }
 
 class FaturaPage extends StatefulWidget {
@@ -8339,6 +8429,8 @@ class FaturaPage extends StatefulWidget {
 
 class _FaturaState extends State<FaturaPage> {
   int sekme = 0; // 0 = fatura bekleyen, 1 = faturası kesilen
+  String q = '';
+  final secili = <String>{};
 
   List<List<R>> _grupla(List<R> l) {
     final g = <String, List<R>>{};
@@ -8348,37 +8440,15 @@ class _FaturaState extends State<FaturaPage> {
     return g.values.toList();
   }
 
-  Future<void> _hepsine(BuildContext c, List<R> g) async {
-    final toplam = sum(g, (r) => borc(r) - faturaKesilen(r));
-    final ok = await showDialog<bool>(
-        context: c,
-        builder: (d) => AlertDialog(
-              title: Text(g.first['musteri'] ?? 'Belirsiz'),
-              content: Text('${g.length} işin tamamına fatura kesildi olarak işaretlensin mi?\n\nFaturalanacak tutar: ${tl(toplam)}'),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Vazgeç')),
-                FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Fatura kes')),
-              ],
-            ));
-    if (ok != true || !c.mounted) return;
-    final eski = [for (final r in g) (r, r['fatura'] ?? '', r['fatura_tutar'] ?? '')];
-    for (final r in g) {
-      r['fatura_tutar'] = f2(borc(r));
-      r['fatura'] = '1';
-    }
-    S.commit();
-    ScaffoldMessenger.of(c).showSnackBar(SnackBar(
-        content: Text('${g.length} işe fatura kesildi'),
-        duration: const Duration(seconds: 6),
-        action: SnackBarAction(
-            label: 'GERİ AL',
-            onPressed: () {
-              for (final (r, f, t) in eski) {
-                r['fatura'] = f;
-                r['fatura_tutar'] = t;
-              }
-              S.commit();
-            })));
+  bool _uyar(R r) {
+    if (q.trim().isEmpty) return true;
+    final metin = norm('${r['musteri'] ?? ''} ${r['makina'] ?? ''} ${dshow(r['tarih'])} ${r['santiye'] ?? ''} ${r['aciklama'] ?? ''}');
+    return norm(q).split(' ').every(metin.contains);
+  }
+
+  Future<void> _kes(BuildContext c, List<R> l) async {
+    await faturaKes(c, l);
+    if (mounted) setState(() => secili.removeAll(l.map((r) => r['id'])));
   }
 
   @override
@@ -8386,12 +8456,14 @@ class _FaturaState extends State<FaturaPage> {
       listenable: S,
       builder: (c, _) {
         final bas = S.ayar['fatura_bas'] ?? '';
-        final tum = S.isler.where((r) => borc(r) > 0 && r['fatura_yok'] != '1' && (r['tarih'] ?? '').compareTo(bas) >= 0).toList()..sort((a, b) => cmpDate(b, a));
+        final tum = S.isler.where((r) => borc(r) > 0 && r['fatura_yok'] != '1' && (r['tarih'] ?? '').compareTo(bas) >= 0 && _uyar(r)).toList()..sort((a, b) => cmpDate(b, a));
         final l = tum.where((r) => sekme == 0 ? borc(r) - faturaKesilen(r) > 0.5 : faturaKesilen(r) > 0).toList();
         final toplam = sum(l, (r) => sekme == 0 ? borc(r) - faturaKesilen(r) : faturaKesilen(r));
+        final gruplar = _grupla(l);
         return Scaffold(
           appBar: AppBar(title: const Text('Fatura takibi')),
           body: ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 40), children: [
+            Padding(padding: const EdgeInsets.only(bottom: 10), child: searchBox((v) => setState(() => q = v), 'Müşteri, makina, tarih ara…')),
             Wrap(spacing: 8, children: [
               ChoiceChip(label: const Text('Fatura bekleyen'), selected: sekme == 0, onSelected: (_) => setState(() => sekme = 0)),
               ChoiceChip(label: const Text('Kesilen'), selected: sekme == 1, onSelected: (_) => setState(() => sekme = 1)),
@@ -8415,31 +8487,42 @@ class _FaturaState extends State<FaturaPage> {
             const SizedBox(height: 8),
             Box(child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [two(tl(toplam), sekme == 0 ? 'faturasız tutar' : 'faturalanan', ac: sekme == 0 ? red : green), two('${l.length}', 'iş')])),
             if (l.isEmpty) const EmptyState('Bu listede iş yok'),
-            for (final g in _grupla(l).take(40)) ...[
+            for (final g in gruplar.take(40)) ...[
               secTitle('${g.first['musteri'] ?? 'Belirsiz'} · ${tl(sum(g, (r) => sekme == 0 ? borc(r) - faturaKesilen(r) : faturaKesilen(r)))}'),
               if (sekme == 0)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 6),
-                  child: SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: () => _hepsine(c, g), icon: const Icon(Icons.done_all), label: Text('Hepsine fatura kes (${g.length} iş)'))),
+                  child: Builder(builder: (bc) {
+                    final sec = g.where((r) => secili.contains(r['id'])).toList();
+                    return Row(children: [
+                      Expanded(child: FilledButton(onPressed: sec.isEmpty ? null : () => _kes(c, sec), child: Text('Seçilenlere kes (${sec.length})'))),
+                      const SizedBox(width: 8),
+                      Expanded(child: OutlinedButton(onPressed: () => _kes(c, g), child: Text('Hepsine kes (${g.length})'))),
+                    ]);
+                  }),
                 ),
-              for (final r in g.take(20))
+              for (final r in g.take(50))
                 Box(
-                  pad: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  pad: const EdgeInsets.fromLTRB(4, 6, 10, 6),
                   bottom: 6,
                   onTap: () => push(c, IsDetayPage(r['id'] ?? '')),
                   child: Row(children: [
+                    if (sekme == 0)
+                      Checkbox(value: secili.contains(r['id']), onChanged: (v) => setState(() => v == true ? secili.add(r['id'] ?? '') : secili.remove(r['id'])))
+                    else
+                      const SizedBox(width: 10),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text('${dshow(r['tarih'])} · ${r['makina'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w600)),
-                        Text('iş ${tl(borc(r))}${faturaKesilen(r) > 0 ? ' · kesilen ${tl(faturaKesilen(r))}' : ''}', style: const TextStyle(fontSize: 12, color: grey)),
+                        Text('iş ${tl(borc(r))}${kdvTutar(r) > 0 ? ' (KDV ${tl(kdvTutar(r))})' : ''}${faturaKesilen(r) > 0 ? ' · kesilen ${tl(faturaKesilen(r))}' : ''}', style: const TextStyle(fontSize: 12, color: grey)),
                       ]),
                     ),
-                    if (sekme == 0) OutlinedButton(onPressed: () => faturaEkle(c, r), child: const Text('Fatura ekle')),
+                    if (sekme == 0) TextButton(onPressed: () => _kes(c, [r]), child: const Text('Kes')),
                   ]),
                 ),
-              if (g.length > 20) Text('+ ${g.length - 20} iş daha (tutara ve toplu faturaya dahil)', style: const TextStyle(color: grey, fontSize: 12)),
+              if (g.length > 50) Text('+ ${g.length - 50} iş daha ("Hepsine kes" bunları da kapsar)', style: const TextStyle(color: grey, fontSize: 12)),
             ],
-            if (_grupla(l).length > 40) const Text('İlk 40 müşteri gösteriliyor, tarih seçerek daraltın.', style: TextStyle(color: grey, fontSize: 12)),
+            if (gruplar.length > 40) const Text('İlk 40 müşteri gösteriliyor, arama veya tarih ile daraltın.', style: TextStyle(color: grey, fontSize: 12)),
           ]),
         );
       });
@@ -8492,26 +8575,30 @@ class _BosGunState extends State<BosGunPage> {
     return (dolu, bos, pazar);
   }
 
+  // Dönemdeki toplam pazar sayısı (bugüne kadar)
+  int _pazarSayisi(int mo) => [for (var g = 1; g <= gunSayisi(mo); g++) if (pazarMi(mo, g)) g].length;
+  int get toplamPazar => aylarListe.fold<int>(0, (a, mo) => a + _pazarSayisi(mo));
+
   String _gunMetni(int mo, List<int> bos) => bos.map((g) => pazarMi(mo, g) ? '$kirmiziIm$g' : '$g').join(', ');
 
   Rep _rapor() {
     final rows = <List<Object>>[];
     var calisan = 0, bosT = 0;
     for (final name in makinalar) {
-      final (dolu, bos, _) = _toplam(name);
+      final (dolu, bos, pazar) = _toplam(name);
       calisan += dolu;
       bosT += bos;
-      rows.add([name, '$dolu', '$bos', if (!yillik) _gunMetni(ay.month, _bosGunler(name, ay.month))]);
+      rows.add([name, '$dolu', '$bos', '$pazar', if (!yillik) _gunMetni(ay.month, _bosGunler(name, ay.month))]);
     }
-    return Rep('Boş Gün Raporu', ['Makina', 'Çalıştı', 'Boş', if (!yillik) 'Boş günler'], rows,
-        sub: '${yillik ? '${ay.year} yılı' : '${aylar[ay.month]} ${ay.year}'} · kırmızı günler pazar',
-        foot: ['TOPLAM', '$calisan', '$bosT', if (!yillik) ''],
+    return Rep('Boş Gün Raporu', ['Makina', 'Çalıştı', 'Boş', 'Boş pazar', if (!yillik) 'Boş günler'], rows,
+        sub: '${yillik ? '${ay.year} yılı' : '${aylar[ay.month]} ${ay.year}'} · Toplam pazar: $toplamPazar · kırmızı günler pazar',
+        foot: ['TOPLAM', '$calisan', '$bosT', '', if (!yillik) ''],
         extra: [
           if (yillik)
             for (final name in makinalar)
-              Rep(name, ['Ay', 'Çalıştı', 'Boş', 'Boş günler'], [
-                for (final mo in aylarListe) [aylar[mo], '${gunSayisi(mo) - _bosGunler(name, mo).length}', '${_bosGunler(name, mo).length}', _gunMetni(mo, _bosGunler(name, mo))]
-              ], sub: '${ay.year} yılı · kırmızı günler pazar'),
+              Rep(name, ['Ay', 'Çalıştı', 'Boş', 'Pazar', 'Boş günler'], [
+                for (final mo in aylarListe) [aylar[mo], '${gunSayisi(mo) - _bosGunler(name, mo).length}', '${_bosGunler(name, mo).length}', '${_pazarSayisi(mo)}', _gunMetni(mo, _bosGunler(name, mo))]
+              ], sub: '${ay.year} yılı · Toplam pazar: $toplamPazar · kırmızı günler pazar'),
         ]);
   }
 
@@ -8550,7 +8637,7 @@ class _BosGunState extends State<BosGunPage> {
               ]),
               const SizedBox(height: 6),
               LinearProgressIndicator(value: dolu + bos == 0 ? 0.0 : dolu / (dolu + bos), minHeight: 6, color: green, backgroundColor: red.withAlpha(50)),
-              if (pazar > 0) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Boş günlerin $pazar tanesi pazar', style: const TextStyle(fontSize: 12, color: red))),
+              Padding(padding: const EdgeInsets.only(top: 4), child: Text('Toplam $toplamPazar pazar: $pazar boş, ${toplamPazar - pazar} çalışıldı', style: const TextStyle(fontSize: 12, color: red, fontWeight: FontWeight.w600))),
               for (final mo in aylarListe)
                 if (_bosGunler(name, mo).isNotEmpty) _gunler(yillik ? '${aylar[mo]} (${_bosGunler(name, mo).length}): ' : 'Boş günler: ', mo, _bosGunler(name, mo)),
             ]),
@@ -8575,6 +8662,8 @@ class _BosGunState extends State<BosGunPage> {
               for (final n in S.makinalar) FilterChip(label: Text(n), selected: secili.contains(n), onSelected: (v) => setState(() => v ? secili.add(n) : secili.remove(n))),
             ]),
             const SizedBox(height: 10),
+            Center(child: Text('Dönemde toplam $toplamPazar pazar', style: const TextStyle(color: red, fontWeight: FontWeight.w700))),
+            const SizedBox(height: 8),
             if (kartlar.isEmpty) const EmptyState('Henüz makina yok', icon: Icons.precision_manufacturing),
             ...kartlar,
             if (kartlar.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 10), child: FilledButton.icon(onPressed: () => _paylas(c), icon: const Icon(Icons.picture_as_pdf), label: const Text('PDF / Excel al'))),
