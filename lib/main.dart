@@ -4105,18 +4105,18 @@ class OzetTab extends StatelessWidget {
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: (MediaQuery.of(c).size.width ~/ 320).clamp(2, 6), mainAxisSpacing: 10, crossAxisSpacing: 10, mainAxisExtent: 118 * yaziK),
-              children: [
-                StatCard('Toplam iş (borç)', tl(borcT), icon: Icons.work_outline, trend: chg(borcT, pBorc), trendLabel: trLbl),
-                StatCard('Alınan', tl(alinan), color: green, icon: Icons.south_west, trend: chg(alinan, pAl), trendLabel: trLbl),
-                StatCard('Müşterilerde kalan ($donem)', tl(kalanD), color: red, icon: Icons.hourglass_bottom),
-                StatCard('Toplam alacak (tüm zamanlar)', tl(kalanAll), color: red, icon: Icons.account_balance),
-                StatCard('İş giderleri', tl(gider), color: red, icon: Icons.receipt_long, trend: chg(gider, pGid), upGood: false, trendLabel: trLbl),
-                GestureDetector(onTap: () => hariciKalemSec(c), child: StatCard('İş harici giderler', tl(gHar), color: grey, icon: Icons.business_center_outlined)),
-                StatCard('Net kâr (iş – iş gideri)', tl(net), color: signC(net), icon: Icons.trending_up, trend: chg(net, pNet), trendLabel: trLbl),
-                StatCard('Kasa (alınan – tüm gider)', tl(kasa), color: signC(kasa), icon: Icons.account_balance_wallet_outlined),
-                StatCard('Toplam gider (iş + iş harici)', tl(giderTop), color: red, icon: Icons.summarize_outlined),
-                StatCard('Depoda mazot (şu an)', '${f2(S.depo)} L', icon: Icons.local_gas_station),
-              ],
+              children: kartSirala({
+                'isToplam': StatCard('Toplam iş (borç)', tl(borcT), icon: Icons.work_outline, trend: chg(borcT, pBorc), trendLabel: trLbl),
+                'alinan': StatCard('Alınan', tl(alinan), color: green, icon: Icons.south_west, trend: chg(alinan, pAl), trendLabel: trLbl),
+                'donemKalan': StatCard('Müşterilerde kalan ($donem)', tl(kalanD), color: red, icon: Icons.hourglass_bottom),
+                'alacak': StatCard('Toplam alacak (tüm zamanlar)', tl(kalanAll), color: red, icon: Icons.account_balance),
+                'isGider': StatCard('İş giderleri', tl(gider), color: red, icon: Icons.receipt_long, trend: chg(gider, pGid), upGood: false, trendLabel: trLbl),
+                'harici': GestureDetector(onTap: () => hariciKalemSec(c), child: StatCard('İş harici giderler', tl(gHar), color: grey, icon: Icons.business_center_outlined)),
+                'net': StatCard('Net kâr (iş – iş gideri)', tl(net), color: signC(net), icon: Icons.trending_up, trend: chg(net, pNet), trendLabel: trLbl),
+                'kasa': StatCard('Kasa (alınan – tüm gider)', tl(kasa), color: signC(kasa), icon: Icons.account_balance_wallet_outlined),
+                'giderTop': StatCard('Toplam gider (iş + iş harici)', tl(giderTop), color: red, icon: Icons.summarize_outlined),
+                'depo': StatCard('Depoda mazot (şu an)', '${f2(S.depo)} L', icon: Icons.local_gas_station),
+              }),
             ),
             const SizedBox(height: 10),
               ],
@@ -8929,16 +8929,21 @@ const ozetAdlari = {
   'top5': 'En büyük 5 müşteri', 'makina': 'Makina analizi'
 };
 
-// Kayıtlı sıra: (bölüm, görünür mü). Gizli bölümün adı "-" ile saklanır
-List<(String, bool)> ozetDuzeni() {
+const kartAdlari = {
+  'isToplam': 'Toplam iş (borç)', 'alinan': 'Alınan', 'donemKalan': 'Müşterilerde kalan', 'alacak': 'Toplam alacak (tüm zamanlar)',
+  'isGider': 'İş giderleri', 'harici': 'İş harici giderler', 'net': 'Net kâr', 'kasa': 'Kasa', 'giderTop': 'Toplam gider', 'depo': 'Depoda mazot'
+};
+
+// Kayıtlı sıra: (ad, görünür mü). Gizli olanın adı "-" ile saklanır
+List<(String, bool)> ozetDuzeni([String anahtar = 'ozet', Map<String, String> adlar = ozetAdlari]) {
   final out = <(String, bool)>[];
   final gorulen = <String>{};
-  for (var p in (S.ayar['ozet'] ?? '').split(',')) {
+  for (var p in (S.ayar[anahtar] ?? '').split(',')) {
     final acik = !p.startsWith('-');
     if (!acik) p = p.substring(1);
-    if (ozetAdlari.containsKey(p) && gorulen.add(p)) out.add((p, acik));
+    if (adlar.containsKey(p) && gorulen.add(p)) out.add((p, acik));
   }
-  for (final k in ozetAdlari.keys) {
+  for (final k in adlar.keys) {
     if (!gorulen.contains(k)) out.add((k, true));
   }
   return out;
@@ -8949,53 +8954,67 @@ List<Widget> ozetSirala(Map<String, List<Widget>> bolumler) => [
         if (acik) ...?bolumler[k]
     ];
 
+List<Widget> kartSirala(Map<String, Widget> kartlar) => [
+      for (final (k, acik) in ozetDuzeni('ozetKart', kartAdlari))
+        if (acik && kartlar[k] != null) kartlar[k]!
+    ];
+
 class OzetDuzenPage extends StatelessWidget {
   const OzetDuzenPage({super.key});
 
-  void _kaydet(List<(String, bool)> l) {
-    S.ayar['ozet'] = l.map((e) => e.$2 ? e.$1 : '-${e.$1}').join(',');
+  void _kaydet(String anahtar, List<(String, bool)> l) {
+    S.ayar[anahtar] = l.map((e) => e.$2 ? e.$1 : '-${e.$1}').join(',');
     S.commit();
+  }
+
+  // Bir listenin aç/kapat ve yukarı/aşağı satırları
+  List<Widget> _satirlar(String anahtar, Map<String, String> adlar) {
+    final l = ozetDuzeni(anahtar, adlar);
+    void tasi(int i, int yon) {
+      final x = l.removeAt(i);
+      l.insert(i + yon, x);
+      _kaydet(anahtar, l);
+    }
+
+    return [
+      for (var i = 0; i < l.length; i++)
+        Box(
+          pad: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          bottom: 6,
+          child: Row(children: [
+            Switch(
+                value: l[i].$2,
+                onChanged: (v) {
+                  l[i] = (l[i].$1, v);
+                  _kaydet(anahtar, l);
+                }),
+            const SizedBox(width: 8),
+            Expanded(child: Text(adlar[l[i].$1]!, style: TextStyle(fontWeight: FontWeight.w600, color: l[i].$2 ? null : grey))),
+            IconButton(icon: const Icon(Icons.arrow_upward), tooltip: 'Yukarı', onPressed: i == 0 ? null : () => tasi(i, -1)),
+            IconButton(icon: const Icon(Icons.arrow_downward), tooltip: 'Aşağı', onPressed: i == l.length - 1 ? null : () => tasi(i, 1)),
+          ]),
+        ),
+    ];
   }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
       listenable: S,
-      builder: (c, _) {
-        final l = ozetDuzeni();
-        void tasi(int i, int yon) {
-          final x = l.removeAt(i);
-          l.insert(i + yon, x);
-          _kaydet(l);
-        }
-
-        return Scaffold(
-          appBar: AppBar(title: const Text('Özet ekranını düzenle'), actions: [
-            TextButton(
-                onPressed: () {
-                  S.ayar.remove('ozet');
-                  S.commit();
-                },
-                child: const Text('Sıfırla', style: TextStyle(color: Colors.white))),
-          ]),
-          body: ListView(padding: const EdgeInsets.all(12), children: [
-            for (var i = 0; i < l.length; i++)
-              Box(
-                pad: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                bottom: 6,
-                child: Row(children: [
-                  Switch(
-                      value: l[i].$2,
-                      onChanged: (v) {
-                        l[i] = (l[i].$1, v);
-                        _kaydet(l);
-                      }),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(ozetAdlari[l[i].$1]!, style: TextStyle(fontWeight: FontWeight.w600, color: l[i].$2 ? null : grey))),
-                  IconButton(icon: const Icon(Icons.arrow_upward), tooltip: 'Yukarı', onPressed: i == 0 ? null : () => tasi(i, -1)),
-                  IconButton(icon: const Icon(Icons.arrow_downward), tooltip: 'Aşağı', onPressed: i == l.length - 1 ? null : () => tasi(i, 1)),
-                ]),
-              ),
-          ]),
-        );
-      });
+      builder: (c, _) => Scaffold(
+            appBar: AppBar(title: const Text('Özet ekranını düzenle'), actions: [
+              TextButton(
+                  onPressed: () {
+                    S.ayar.remove('ozet');
+                    S.ayar.remove('ozetKart');
+                    S.commit();
+                  },
+                  child: const Text('Sıfırla', style: TextStyle(color: Colors.white))),
+            ]),
+            body: ListView(padding: const EdgeInsets.all(12), children: [
+              secTitle('Üstteki toplam kutuları'),
+              ..._satirlar('ozetKart', kartAdlari),
+              secTitle('Ekran bölümleri'),
+              ..._satirlar('ozet', ozetAdlari),
+            ]),
+          ));
 }
