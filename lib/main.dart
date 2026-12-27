@@ -2136,11 +2136,8 @@ List<Fld> isFl() => [
       const Fld('alinan', 'Alınan (₺)', 'n'),
       const Fld('fatura', 'Tamamına fatura kesildi', 'b'),
       const Fld('fatura_tutar', 'Kısmi fatura: kesilen tutar (₺)', 'n'),
-      const Fld('fatura_no', 'Fatura no (ops.)'),
       const Fld('fatura_yok', 'Bu işe fatura kesilmeyecek', 'b'),
       const Fld('santiye', 'Şantiye / adres (ops.)'),
-      const Fld('malzeme', 'Malzeme (ops.)', 'p', ['Toprak', 'Moloz', 'Kum', 'Mil', 'Taş', 'Hafriyat', 'Asfalt', 'Diğer']),
-      const Fld('m3', 'Miktar m³ (ops.)', 'n'),
       const Fld('aciklama', 'Açıklama', 'm'),
     ];
 List<Fld> tahsilatFl() => const [Fld('tarih', 'Tarih', 'd'), Fld('alinan', 'Tahsil edilen tutar (₺)', 'n'), Fld('aciklama', 'Açıklama', 'm')];
@@ -5259,7 +5256,7 @@ class IsDetayPage extends StatelessWidget {
                 child: Row(children: [
                   const Icon(Icons.description_outlined, color: blue),
                   const SizedBox(width: 10),
-                  Expanded(child: Text('Faturası kesilen: ${tl(faturaKesilen(r))} · kalan: ${tl(b - faturaKesilen(r))}${(r['fatura_no'] ?? '').isEmpty ? '' : '\nFatura no: ${r['fatura_no']}'}')),
+                  Expanded(child: Text('Faturası kesilen: ${tl(faturaKesilen(r))} · kalan: ${tl(b - faturaKesilen(r))}')),
                   if (b - faturaKesilen(r) > 0.5) const Icon(Icons.add, color: grey),
                 ]),
               ),
@@ -6578,7 +6575,6 @@ int gunKala(String? iso) {
 String isEk(R r) {
   final l = <String>[
     if ((r['santiye'] ?? '').isNotEmpty) '📍 ${r['santiye']}',
-    if ((r['malzeme'] ?? '').isNotEmpty || (r['m3'] ?? '').isNotEmpty) '🧱 ${r['malzeme'] ?? ''} ${(r['m3'] ?? '').isEmpty ? '' : '${r['m3']} m³'}'.trim(),
     if ((r['irsaliye'] ?? '').isNotEmpty) '🧾 İrsaliye ${r['irsaliye']}',
   ];
   return l.isEmpty ? '' : '\n${l.join(' · ')}';
@@ -8259,15 +8255,13 @@ Future<void> hesapKapat(BuildContext c, String name, double kalan) async {
 // ============================ FATURA TAKİBİ ============================
 Future<void> faturaEkle(BuildContext c, R r) async {
   final kalan = borc(r) - faturaKesilen(r);
-  final res = await showForm(c, 'Fatura ekle · faturasız ${tl(kalan)}', const [Fld('tutar', 'Kesilen fatura tutarı (₺)', 'n'), Fld('no', 'Fatura no (ops.)')], {'tutar': f2(kalan)});
+  final res = await showForm(c, 'Fatura ekle · faturasız ${tl(kalan)}', const [Fld('tutar', 'Kesilen fatura tutarı (₺)', 'n')], {'tutar': f2(kalan)});
   if (res == null) return;
   final t = toD(res['tutar']);
   if (t <= 0) return;
   final toplam = faturaKesilen(r) + t;
   r['fatura_tutar'] = f2(toplam);
   if (toplam >= borc(r) - 0.5) r['fatura'] = '1';
-  final no = (res['no'] ?? '').trim();
-  if (no.isNotEmpty) r['fatura_no'] = [r['fatura_no'] ?? '', no].where((e) => e.isNotEmpty).join(', ');
   S.commit();
 }
 
@@ -8279,6 +8273,47 @@ class FaturaPage extends StatefulWidget {
 
 class _FaturaState extends State<FaturaPage> {
   int sekme = 0; // 0 = fatura bekleyen, 1 = faturası kesilen
+
+  List<List<R>> _grupla(List<R> l) {
+    final g = <String, List<R>>{};
+    for (final r in l) {
+      (g[norm(r['musteri'] ?? '')] ??= []).add(r);
+    }
+    return g.values.toList();
+  }
+
+  Future<void> _hepsine(BuildContext c, List<R> g) async {
+    final toplam = sum(g, (r) => borc(r) - faturaKesilen(r));
+    final ok = await showDialog<bool>(
+        context: c,
+        builder: (d) => AlertDialog(
+              title: Text(g.first['musteri'] ?? 'Belirsiz'),
+              content: Text('${g.length} işin tamamına fatura kesildi olarak işaretlensin mi?\n\nFaturalanacak tutar: ${tl(toplam)}'),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Vazgeç')),
+                FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Fatura kes')),
+              ],
+            ));
+    if (ok != true || !c.mounted) return;
+    final eski = [for (final r in g) (r, r['fatura'] ?? '', r['fatura_tutar'] ?? '')];
+    for (final r in g) {
+      r['fatura_tutar'] = f2(borc(r));
+      r['fatura'] = '1';
+    }
+    S.commit();
+    ScaffoldMessenger.of(c).showSnackBar(SnackBar(
+        content: Text('${g.length} işe fatura kesildi'),
+        duration: const Duration(seconds: 6),
+        action: SnackBarAction(
+            label: 'GERİ AL',
+            onPressed: () {
+              for (final (r, f, t) in eski) {
+                r['fatura'] = f;
+                r['fatura_tutar'] = t;
+              }
+              S.commit();
+            })));
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -8314,22 +8349,31 @@ class _FaturaState extends State<FaturaPage> {
             const SizedBox(height: 8),
             Box(child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [two(tl(toplam), sekme == 0 ? 'faturasız tutar' : 'faturalanan', ac: sekme == 0 ? red : green), two('${l.length}', 'iş')])),
             if (l.isEmpty) const EmptyState('Bu listede iş yok'),
-            for (final r in l.take(200))
-              Box(
-                pad: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                bottom: 6,
-                onTap: () => push(c, IsDetayPage(r['id'] ?? '')),
-                child: Row(children: [
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(r['musteri'] ?? '', style: const TextStyle(fontWeight: FontWeight.w700)),
-                      Text('${dshow(r['tarih'])} · ${r['makina'] ?? ''} · iş ${tl(borc(r))}${faturaKesilen(r) > 0 ? '\nkesilen ${tl(faturaKesilen(r))}${(r['fatura_no'] ?? '').isEmpty ? '' : ' (no ${r['fatura_no']})'}' : ''}', style: const TextStyle(fontSize: 12, color: grey)),
-                    ]),
-                  ),
-                  if (sekme == 0) FilledButton.tonal(onPressed: () => faturaEkle(c, r), child: const Text('Fatura ekle')),
-                ]),
-              ),
-            if (l.length > 200) const Text('İlk 200 iş gösteriliyor, tarih seçerek daraltın.', style: TextStyle(color: grey, fontSize: 12)),
+            for (final g in _grupla(l).take(40)) ...[
+              secTitle('${g.first['musteri'] ?? 'Belirsiz'} · ${tl(sum(g, (r) => sekme == 0 ? borc(r) - faturaKesilen(r) : faturaKesilen(r)))}'),
+              if (sekme == 0)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: () => _hepsine(c, g), icon: const Icon(Icons.done_all), label: Text('Hepsine fatura kes (${g.length} iş)'))),
+                ),
+              for (final r in g.take(20))
+                Box(
+                  pad: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  bottom: 6,
+                  onTap: () => push(c, IsDetayPage(r['id'] ?? '')),
+                  child: Row(children: [
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('${dshow(r['tarih'])} · ${r['makina'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                        Text('iş ${tl(borc(r))}${faturaKesilen(r) > 0 ? ' · kesilen ${tl(faturaKesilen(r))}' : ''}', style: const TextStyle(fontSize: 12, color: grey)),
+                      ]),
+                    ),
+                    if (sekme == 0) OutlinedButton(onPressed: () => faturaEkle(c, r), child: const Text('Fatura ekle')),
+                  ]),
+                ),
+              if (g.length > 20) Text('+ ${g.length - 20} iş daha (tutara ve toplu faturaya dahil)', style: const TextStyle(color: grey, fontSize: 12)),
+            ],
+            if (_grupla(l).length > 40) const Text('İlk 40 müşteri gösteriliyor, tarih seçerek daraltın.', style: TextStyle(color: grey, fontSize: 12)),
           ]),
         );
       });
@@ -8344,25 +8388,46 @@ class BosGunPage extends StatefulWidget {
 
 class _BosGunState extends State<BosGunPage> {
   DateTime ay = DateTime(DateTime.now().year, DateTime.now().month);
+  final secili = <String>{}; // boş = tüm makinalar
+
+  bool get buAy => ay.year == DateTime.now().year && ay.month == DateTime.now().month;
+  int get gunSayisi => buAy ? DateTime.now().day : DateTime(ay.year, ay.month + 1, 0).day;
+  List<String> get makinalar => S.makinalar.where((n) => secili.isEmpty || secili.contains(n)).toList();
+
+  List<int> _bosGunler(String name) {
+    final on = '${ay.year}-${ay.month.toString().padLeft(2, '0')}';
+    final calisti = <int>{
+      for (final r in S.isler)
+        if (norm(r['makina'] ?? '') == norm(name) && (r['tarih'] ?? '').startsWith(on) && (r['tarih'] ?? '').length >= 10) int.tryParse(r['tarih']!.substring(8, 10)) ?? 0
+    };
+    return [
+      for (var g = 1; g <= gunSayisi; g++)
+        if (!calisti.contains(g)) g
+    ];
+  }
+
+  Rep _rapor() {
+    final rows = <List<Object>>[];
+    var calisan = 0, bosT = 0;
+    for (final name in makinalar) {
+      final bos = _bosGunler(name);
+      calisan += gunSayisi - bos.length;
+      bosT += bos.length;
+      rows.add([name, '${gunSayisi - bos.length}', '${bos.length}', bos.join(', ')]);
+    }
+    return Rep('Boş Gün Raporu', ['Makina', 'Çalıştı', 'Boş', 'Boş günler'], rows,
+        sub: '${aylar[ay.month]} ${ay.year} · $gunSayisi gün', foot: ['TOPLAM', '$calisan', '$bosT', '']);
+  }
+
+  void _paylas(BuildContext c) => exportSheet(c, 'Boş gün raporu', (a, b) => _rapor());
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
       listenable: S,
       builder: (c, _) {
-        final now = DateTime.now();
-        final buAy = ay.year == now.year && ay.month == now.month;
-        final gunSayisi = buAy ? now.day : DateTime(ay.year, ay.month + 1, 0).day;
-        final on = '${ay.year}-${ay.month.toString().padLeft(2, '0')}';
         final kartlar = <Widget>[];
-        for (final name in S.makinalar) {
-          final calisti = <int>{
-            for (final r in S.isler)
-              if (norm(r['makina'] ?? '') == norm(name) && (r['tarih'] ?? '').startsWith(on) && (r['tarih'] ?? '').length >= 10) int.tryParse(r['tarih']!.substring(8, 10)) ?? 0
-          };
-          final bos = [
-            for (var g = 1; g <= gunSayisi; g++)
-              if (!calisti.contains(g)) g
-          ];
+        for (final name in makinalar) {
+          final bos = _bosGunler(name);
           final pazar = bos.where((g) => DateTime(ay.year, ay.month, g).weekday == DateTime.sunday).length;
           final dolu = gunSayisi - bos.length;
           kartlar.add(Box(
@@ -8381,15 +8446,23 @@ class _BosGunState extends State<BosGunPage> {
           ));
         }
         return Scaffold(
-          appBar: AppBar(title: const Text('Boş gün raporu')),
+          appBar: AppBar(title: const Text('Boş gün raporu'), actions: [
+            IconButton(icon: const Icon(Icons.picture_as_pdf), tooltip: 'PDF / Excel', onPressed: kartlar.isEmpty ? null : () => _paylas(c)),
+          ]),
           body: ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 40), children: [
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               IconButton(icon: const Icon(Icons.chevron_left), onPressed: () => setState(() => ay = DateTime(ay.year, ay.month - 1))),
               Text('${aylar[ay.month]} ${ay.year}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
               IconButton(icon: const Icon(Icons.chevron_right), onPressed: buAy ? null : () => setState(() => ay = DateTime(ay.year, ay.month + 1))),
             ]),
+            Wrap(spacing: 6, runSpacing: 4, children: [
+              FilterChip(label: const Text('Tümü'), selected: secili.isEmpty, onSelected: (_) => setState(secili.clear)),
+              for (final n in S.makinalar) FilterChip(label: Text(n), selected: secili.contains(n), onSelected: (v) => setState(() => v ? secili.add(n) : secili.remove(n))),
+            ]),
+            const SizedBox(height: 10),
             if (kartlar.isEmpty) const EmptyState('Henüz makina yok', icon: Icons.precision_manufacturing),
             ...kartlar,
+            if (kartlar.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 10), child: FilledButton.icon(onPressed: () => _paylas(c), icon: const Icon(Icons.picture_as_pdf), label: const Text('PDF al'))),
             const Text('Bir günde o makinaya iş kaydı varsa "çalıştı" sayılır. Birkaç günlük işi tek kayıtla girdiyseniz yalnızca kayıt tarihi sayılır.', style: TextStyle(color: grey, fontSize: 12)),
           ]),
         );
