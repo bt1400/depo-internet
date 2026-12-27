@@ -1603,6 +1603,7 @@ class _HomeState extends State<Home> {
                 sec(Icons.description_outlined, 'Fatura takibi', () => push(c, const FaturaPage())),
                 sec(Icons.event_busy, 'Boş gün raporu', () => push(c, const BosGunPage())),
                 sec(Icons.today, 'Gün sonu özeti', () => push(c, const GunSonuPage())),
+                sec(Icons.slideshow, 'Aylık / yıllık sunum', () => sunumSec(c)),
                 sec(Icons.checklist, 'Notlar ve yapılacaklar', () => push(c, const NotlarPage()), S.notUyari.length),
                 sec(Icons.history, 'Kayıt geçmişi', () => push(c, const GecmisPage())),
                 sec(Icons.delete_outline, 'Çöp kutusu', () => push(c, const CopPage()), S.cop.length),
@@ -7503,6 +7504,7 @@ Widget uyariBannerlari() => Builder(builder: (c) {
       final cu = <R>[], bu = S.belgeUyari, sg = S.sozGelen;
       final ys = S.ayar['son_yedek'];
       return Column(children: [
+        ...sunumBannerlari(c),
         if (cu.isNotEmpty) _ban(Icons.request_page, orange, '${cu.length} çek/senedin vadesi yaklaştı veya geçti (${tl(sum(cu, (r) => toD(r['tutar'])))}).', () => goTab?.call(8)),
         if (bu.isNotEmpty) _ban(Icons.badge, red, '${bu.length} makina belgesinin (muayene, sigorta…) süresi dolmak üzere veya doldu.', () => push(c, const BelgePage())),
         if (S.notUyari.isNotEmpty) _ban(Icons.checklist, orange, '${S.notUyari.length} not: ${S.notUyari.take(3).map((r) => r['metin']).join(', ')}', () => push(c, const NotlarPage())),
@@ -9106,5 +9108,162 @@ class _GunSonuState extends State<GunSonuPage> {
           ]),
         );
       });
+}
+
+// ============================ AYLIK / YILLIK SUNUM (PDF) ============================
+// donem: 'yyyy-mm' (ay) veya 'yyyy' (yıl)
+String sunumAdi(String donem) => donem.length == 4 ? '$donem yılı' : '${aylar[int.parse(donem.substring(5, 7))]} ${donem.substring(0, 4)}';
+
+bool _veriVar(String donem) => S.isler.any((r) => (r['tarih'] ?? '').startsWith(donem)) || S.giderler.any((r) => (r['tarih'] ?? '').startsWith(donem));
+
+// Ayın 3'ünden itibaren geçen ayın, 3 Ocak'tan itibaren geçen yılın sunumu (indirilene kadar) hatırlatılır
+List<Widget> sunumBannerlari(BuildContext c) {
+  final n = DateTime.now();
+  final ay = DateTime(n.year, n.month - 1).toIso8601String().substring(0, 7);
+  final yil = '${n.year - 1}';
+  return [
+    if (n.day >= 3 && S.ayar['sunum_ay'] != ay && _veriVar(ay)) _ban(Icons.slideshow, blue, '${sunumAdi(ay)} sunumu hazır. İndirmek için dokunun.', () => sunumIndir(c, ay)),
+    if ((n.month > 1 || n.day >= 3) && S.ayar['sunum_yil'] != yil && _veriVar(yil)) _ban(Icons.slideshow, green, '${sunumAdi(yil)} sunumu hazır. İndirmek için dokunun.', () => sunumIndir(c, yil)),
+  ];
+}
+
+void sunumSec(BuildContext c) {
+  final n = DateTime.now();
+  final secenek = [
+    DateTime(n.year, n.month - 1).toIso8601String().substring(0, 7),
+    todayIso().substring(0, 7),
+    '${n.year - 1}',
+    '${n.year}',
+  ];
+  showModalBottomSheet(
+      context: c,
+      builder: (x) => SafeArea(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              for (final d in secenek)
+                ListTile(
+                    leading: const Icon(Icons.slideshow),
+                    title: Text('${sunumAdi(d)} sunumu'),
+                    onTap: () {
+                      Navigator.pop(x);
+                      sunumIndir(c, d);
+                    }),
+            ]),
+          ));
+}
+
+Future<void> sunumIndir(BuildContext c, String donem) async {
+  if (!_veriVar(donem)) {
+    msg(c, '${sunumAdi(donem)} için kayıt yok.');
+    return;
+  }
+  try {
+    final yol = await saveExport(await sunumPdf(donem), 'sunum_$donem.pdf');
+    // Yalnızca bitmiş dönem "indirildi" sayılır
+    final yilMi = donem.length == 4;
+    final bitti = donem.compareTo(todayIso().substring(0, donem.length)) < 0;
+    if (bitti) {
+      S.ayar[yilMi ? 'sunum_yil' : 'sunum_ay'] = donem;
+      S.commit();
+    }
+    if (c.mounted && yol != null) msg(c, 'Sunum kaydedildi: $yol');
+  } catch (e) {
+    if (c.mounted) msg(c, 'Sunum hazırlanamadı: $e');
+  }
+}
+
+Future<List<int>> sunumPdf(String donem) async {
+  final reg = pw.Font.ttf(await rootBundle.load('assets/fonts/LiberationSans-Regular.ttf'));
+  final bold = pw.Font.ttf(await rootBundle.load('assets/fonts/LiberationSans-Bold.ttf'));
+  final lacivert = PdfColor.fromHex('#14304F'), turuncu = PdfColor.fromHex('#F08A1C');
+  String para(double v) => tl(v, 'TL');
+
+  final isler = S.isler.where((r) => (r['tarih'] ?? '').startsWith(donem)).toList();
+  final giderler = S.giderler.where((r) => (r['tarih'] ?? '').startsWith(donem)).toList();
+  final isGiderleri = giderler.where((r) => !S.isHarici(r)).toList();
+  final toplamIs = sum(isler, borc), alinan = sum(isler, (r) => toD(r['alinan']));
+  final gider = sum(giderler, (r) => toD(r['tutar'])), isGider = sum(isGiderleri, (r) => toD(r['tutar']));
+  final net = toplamIs - sum(isler, kdvTutar) - isGider;
+
+  // Ada göre toplama
+  List<MapEntry<String, double>> grupla(Iterable<R> l, String alan, double Function(R) f) {
+    final m = <String, double>{}, ad = <String, String>{};
+    for (final r in l) {
+      final v = f(r);
+      if (v == 0) continue;
+      final t = (r[alan] ?? '').trim().isEmpty ? 'Belirsiz' : r[alan]!.trim();
+      final k = norm(t);
+      ad.putIfAbsent(k, () => t);
+      m[k] = (m[k] ?? 0) + v;
+    }
+    return [for (final e in m.entries) MapEntry(ad[e.key]!, e.value)]..sort((a, b) => b.value.compareTo(a.value));
+  }
+
+  pw.Widget kutu(String ad, String deger) => pw.Container(
+      width: 245,
+      padding: const pw.EdgeInsets.all(14),
+      decoration: pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: turuncu, width: 4)), color: PdfColors.grey100),
+      child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+        pw.Text(ad, style: const pw.TextStyle(fontSize: 12, color: PdfColors.grey700)),
+        pw.SizedBox(height: 6),
+        pw.Text(deger, style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold, color: lacivert)),
+      ]));
+
+  pw.Widget cubuklar(List<MapEntry<String, double>> l) {
+    if (l.isEmpty) return pw.Text('Bu dönemde kayıt yok.');
+    final mx = l.fold(0.0, (a, e) => e.value > a ? e.value : a);
+    return pw.Column(children: [
+      for (final e in l.take(8))
+        pw.Padding(
+            padding: const pw.EdgeInsets.symmetric(vertical: 6),
+            child: pw.Row(children: [
+              pw.SizedBox(width: 190, child: pw.Text(e.key, maxLines: 1, style: const pw.TextStyle(fontSize: 13))),
+              pw.SizedBox(width: 420, child: pw.Align(alignment: pw.Alignment.centerLeft, child: pw.Container(width: mx <= 0 || e.value <= 0 ? 0 : 420 * e.value / mx, height: 16, color: turuncu))),
+              pw.Expanded(child: pw.Text(para(e.value), textAlign: pw.TextAlign.right, style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold))),
+            ])),
+    ]);
+  }
+
+  final doc = pw.Document();
+  void slayt(String baslik, pw.Widget govde) {
+    doc.addPage(pw.Page(
+        pageFormat: PdfPageFormat.a4.landscape,
+        margin: const pw.EdgeInsets.all(32),
+        theme: pw.ThemeData.withFont(base: reg, bold: bold),
+        build: (_) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+              pw.Container(color: lacivert, padding: const pw.EdgeInsets.all(14), child: pw.Text('$baslik – ${sunumAdi(donem)}', style: pw.TextStyle(color: PdfColors.white, fontSize: 20, fontWeight: pw.FontWeight.bold))),
+              pw.SizedBox(height: 24),
+              govde,
+            ])));
+  }
+
+  final firma = (S.ayar['firma'] ?? '').trim();
+  slayt(
+      firma.isEmpty ? 'Faaliyet sunumu' : firma,
+      pw.Wrap(spacing: 14, runSpacing: 14, children: [
+        kutu('Toplam iş', para(toplamIs)),
+        kutu('Dönem işlerinden alınan', para(alinan)),
+        kutu('Dönem işlerinden kalan', para(toplamIs - alinan)),
+        kutu('İş giderleri', para(isGider)),
+        kutu('İş harici giderler', para(gider - isGider)),
+        kutu('Net kâr', para(net)),
+        kutu('Kasa (alınan - tüm gider)', para(alinan - gider)),
+        kutu('İş sayısı', '${isler.where((r) => borcNet(r) > 0).length}'),
+      ]));
+  if (donem.length == 4) {
+    final ayIs = [for (var i = 1; i <= 12; i++) MapEntry(aylar[i], sum(isler.where((r) => (r['tarih'] ?? '').startsWith('$donem-${i.toString().padLeft(2, '0')}')), borc))];
+    final ayGider = [for (var i = 1; i <= 12; i++) sum(giderler.where((r) => (r['tarih'] ?? '').startsWith('$donem-${i.toString().padLeft(2, '0')}')), (r) => toD(r['tutar']))];
+    slayt(
+        'Ay ay iş ve gider',
+        pw.TableHelper.fromTextArray(
+            headers: ['Ay', 'Toplam iş', 'Toplam gider'],
+            data: [for (var i = 0; i < 12; i++) [ayIs[i].key, para(ayIs[i].value), para(ayGider[i])]],
+            cellStyle: const pw.TextStyle(fontSize: 11),
+            headerStyle: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+            cellAlignments: {1: pw.Alignment.centerRight, 2: pw.Alignment.centerRight}));
+  }
+  slayt('En çok iş yapılan müşteriler', cubuklar(grupla(isler, 'musteri', borc)));
+  slayt('Makine gelirleri (KDV hariç)', cubuklar(grupla(isler, 'makina', borcNet)));
+  slayt('Gider kalemleri', cubuklar(grupla(giderler, 'kalem', (r) => toD(r['tutar']))));
+  return doc.save();
 }
 
