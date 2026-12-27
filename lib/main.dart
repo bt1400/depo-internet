@@ -4662,6 +4662,17 @@ class _AyarState extends State<AyarPage> {
         TextField(controller: pin, keyboardType: TextInputType.number, obscureText: true, maxLength: 6, decoration: const InputDecoration(labelText: 'Uygulama kilidi PIN (4-6 rakam, boş = kilit yok)', helperText: 'PIN kayıt edilince bir kurtarma kodu verilir', border: OutlineInputBorder())),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
+          title: const Text('Eksik mazot kaydı uyarısı'),
+          subtitle: const Text('Makina olağandan fazla çalışıp mazot kaydı girilmemişse Özet ekranında uyarır', style: TextStyle(fontSize: 12)),
+          value: S.ayar['mazot_uyari'] != '0',
+          onChanged: (v) {
+            S.ayar['mazot_uyari'] = v ? '1' : '0';
+            S.commit();
+            setState(() {});
+          },
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
           title: const Text('Işık efektleri'),
           subtitle: const Text('Ekranın iki yanında hareketli parlak ışık ve Özet ekranındaki ışıklı çerçeve. Pil tasarrufu için kapatılabilir.', style: TextStyle(fontSize: 12)),
           value: S.ayar['isik'] != '0',
@@ -4671,6 +4682,35 @@ class _AyarState extends State<AyarPage> {
             setState(() {});
           },
         ),
+        if (S.ayar['mazot_uyari'] != '0')
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Mazot uyarı payı'),
+            subtitle: const Text('Olağan çalışma süresi bu oranda aşılınca uyarır. Düşük oran daha erken uyarır.', style: TextStyle(fontSize: 12)),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(
+                  icon: const Icon(Icons.remove_circle_outline),
+                  tooltip: 'Azalt',
+                  onPressed: mazotPayYuzde <= 0
+                      ? null
+                      : () {
+                          S.ayar['mazot_pay'] = '${(mazotPayYuzde - 5).clamp(0, 200)}';
+                          S.commit();
+                          setState(() {});
+                        }),
+              Text('%$mazotPayYuzde', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+              IconButton(
+                  icon: const Icon(Icons.add_circle_outline),
+                  tooltip: 'Artır',
+                  onPressed: mazotPayYuzde >= 200
+                      ? null
+                      : () {
+                          S.ayar['mazot_pay'] = '${(mazotPayYuzde + 5).clamp(0, 200)}';
+                          S.commit();
+                          setState(() {});
+                        }),
+            ]),
+          ),
         SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Logoyu PDF arka planına silik (filigran) koy'), value: filigran, onChanged: (v) => setState(() => filigran = v)),
         const SizedBox(height: 8),
         FilledButton(
@@ -7505,6 +7545,7 @@ Widget uyariBannerlari() => Builder(builder: (c) {
       final ys = S.ayar['son_yedek'];
       return Column(children: [
         ...sunumBannerlari(c),
+        ...mazotKayitBannerlari(c),
         if (cu.isNotEmpty) _ban(Icons.request_page, orange, '${cu.length} çek/senedin vadesi yaklaştı veya geçti (${tl(sum(cu, (r) => toD(r['tutar'])))}).', () => goTab?.call(8)),
         if (bu.isNotEmpty) _ban(Icons.badge, red, '${bu.length} makina belgesinin (muayene, sigorta…) süresi dolmak üzere veya doldu.', () => push(c, const BelgePage())),
         if (S.notUyari.isNotEmpty) _ban(Icons.checklist, orange, '${S.notUyari.length} not: ${S.notUyari.take(3).map((r) => r['metin']).join(', ')}', () => push(c, const NotlarPage())),
@@ -9265,5 +9306,96 @@ Future<List<int>> sunumPdf(String donem) async {
   slayt('Makine gelirleri (KDV hariç)', cubuklar(grupla(isler, 'makina', borcNet)));
   slayt('Gider kalemleri', cubuklar(grupla(giderler, 'kalem', (r) => toD(r['tutar']))));
   return doc.save();
+}
+
+// ============================ EKSİK MAZOT KAYDI UYARISI ============================
+class MazotEksik {
+  final String makina, sonTarih;
+  final double sonLitre, lSaat, calisilan, beklenen; // beklenen: uyarı vermeden çalışabileceği saat
+  MazotEksik(this.makina, this.sonTarih, this.sonLitre, this.lSaat, this.calisilan, this.beklenen);
+}
+
+// Yanlış alarmı azaltan pay (Ayarlar'dan değiştirilir, varsayılan %25): beklenen saatin bu kadar fazlasına kadar uyarılmaz
+int get mazotPayYuzde => int.tryParse(S.ayar['mazot_pay'] ?? '') ?? 25;
+
+double _ortanca(List<double> l) {
+  l.sort();
+  final o = l.length ~/ 2;
+  return l.length.isOdd ? l[o] : (l[o - 1] + l[o]) / 2;
+}
+
+// Yalnızca saatle (ör. 02:30) girilen işler sayılır; sefer sayısıyla girilenler hesaba katılmaz
+List<MazotEksik> mazotEksikler() {
+  final out = <MazotEksik>[];
+  final bugun = todayIso();
+  for (final ad in S.makinalar) {
+    final k = norm(ad);
+    final alim = <String, double>{}; // gün -> litre
+    for (final r in S.mazot) {
+      final t = r['tarih'] ?? '', l = toD(r['litre']);
+      if (r['tur'] == 'giren' || norm(r['makina'] ?? '') != k || t.length < 10 || l <= 0) continue;
+      alim[t] = (alim[t] ?? 0) + l;
+    }
+    if (alim.length < 3) continue; // ortalama için en az 3 ayrı gün mazot kaydı gerekir
+    final gunler = alim.keys.toList()..sort();
+    final isler = S.isler.where((r) => norm(r['makina'] ?? '') == k && (r['miktar'] ?? '').contains(':') && (r['tarih'] ?? '').compareTo(bugun) <= 0).toList();
+    final tuketim = <double>[], aralik = <double>[];
+    for (var i = 0; i + 1 < gunler.length; i++) {
+      final saat = sum(isler.where((r) => r['tarih']!.compareTo(gunler[i]) >= 0 && r['tarih']!.compareTo(gunler[i + 1]) < 0), (r) => qty(r['miktar'] ?? ''));
+      if (saat <= 0) continue;
+      tuketim.add(alim[gunler[i]]! / saat);
+      aralik.add(saat);
+    }
+    if (tuketim.length < 2) continue;
+    final lSaat = _ortanca(tuketim), son = gunler.last;
+    final calisilan = sum(isler.where((r) => r['tarih']!.compareTo(son) > 0), (r) => qty(r['miktar'] ?? ''));
+    final yeter = alim[son]! / lSaat, olagan = _ortanca(aralik);
+    final beklenen = yeter > olagan ? yeter : olagan;
+    if (calisilan > beklenen * (1 + mazotPayYuzde / 100)) out.add(MazotEksik(ad, son, alim[son]!, lSaat, calisilan, beklenen));
+  }
+  return out;
+}
+
+List<Widget> mazotKayitBannerlari(BuildContext c) {
+  if (S.ayar['mazot_uyari'] == '0') return const [];
+  final l = mazotEksikler();
+  if (l.isEmpty) return const [];
+  return [
+    _ban(Icons.local_gas_station, red, 'Mazot kaydı eksik olabilir: ${l.map((e) => e.makina).join(', ')}. Ayrıntı için dokunun.', () => mazotEksikGoster(c, l)),
+  ];
+}
+
+void mazotEksikGoster(BuildContext c, List<MazotEksik> l) {
+  showDialog<void>(
+      context: c,
+      builder: (x) => AlertDialog(
+            title: const Text('Eksik mazot kaydı olabilir'),
+            content: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                for (final e in l)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text('${e.makina}\nSon mazot: ${dshow(e.sonTarih)}, ${f2(e.sonLitre)} L\nSonrasında çalışma: ${f2(e.calisilan)} saat (olağan: yaklaşık ${f2(e.beklenen)} saat)\nOrtalama tüketim: ${f2(e.lSaat)} L/saat\nTahmini yakılan: ${f2(e.calisilan * e.lSaat)} L'),
+                  ),
+              ]),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () {
+                    Navigator.pop(x);
+                    S.ayar['mazot_uyari'] = '0';
+                    S.commit();
+                    msg(c, 'Uyarı kapatıldı. Ayarlar ekranından tekrar açabilirsiniz.');
+                  },
+                  child: const Text('Uyarıyı kapat')),
+              TextButton(onPressed: () => Navigator.pop(x), child: const Text('Kapat')),
+              FilledButton(
+                  onPressed: () {
+                    Navigator.pop(x);
+                    goTab?.call(2);
+                  },
+                  child: const Text('Mazot ekranına git')),
+            ],
+          ));
 }
 
