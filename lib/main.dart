@@ -1603,7 +1603,6 @@ class _HomeState extends State<Home> {
                 sec(Icons.description_outlined, 'Fatura takibi', () => push(c, const FaturaPage())),
                 sec(Icons.event_busy, 'Boş gün raporu', () => push(c, const BosGunPage())),
                 sec(Icons.checklist, 'Notlar ve yapılacaklar', () => push(c, const NotlarPage()), S.notUyari.length),
-                sec(Icons.search, 'Genel arama', () => push(c, const GenelAramaPage())),
                 sec(Icons.history, 'Kayıt geçmişi', () => push(c, const GecmisPage())),
                 sec(Icons.delete_outline, 'Çöp kutusu', () => push(c, const CopPage()), S.cop.length),
               ]),
