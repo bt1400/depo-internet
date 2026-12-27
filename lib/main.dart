@@ -1602,6 +1602,7 @@ class _HomeState extends State<Home> {
                 const Divider(height: 1),
                 sec(Icons.description_outlined, 'Fatura takibi', () => push(c, const FaturaPage())),
                 sec(Icons.event_busy, 'Boş gün raporu', () => push(c, const BosGunPage())),
+                sec(Icons.today, 'Gün sonu özeti', () => push(c, const GunSonuPage())),
                 sec(Icons.checklist, 'Notlar ve yapılacaklar', () => push(c, const NotlarPage()), S.notUyari.length),
                 sec(Icons.history, 'Kayıt geçmişi', () => push(c, const GecmisPage())),
                 sec(Icons.delete_outline, 'Çöp kutusu', () => push(c, const CopPage()), S.cop.length),
@@ -9017,3 +9018,93 @@ class OzetDuzenPage extends StatelessWidget {
             ]),
           ));
 }
+
+// ============================ GÜN SONU ÖZETİ ============================
+class GunSonuPage extends StatefulWidget {
+  const GunSonuPage({super.key});
+  @override
+  State<GunSonuPage> createState() => _GunSonuState();
+}
+
+class _GunSonuState extends State<GunSonuPage> {
+  DateTime gun = DateTime.now();
+
+  String _iso(DateTime d) => d.toIso8601String().substring(0, 10);
+  String _ad(R r, String alan, String bos) => (r[alan] ?? '').trim().isEmpty ? bos : r[alan]!.trim();
+
+  String _metin() {
+    final g = _iso(gun), yarin = _iso(DateTime(gun.year, gun.month, gun.day + 1));
+    final kayit = S.isler.where((r) => r['tarih'] == g).toList();
+    final isler = kayit.where((r) => borcNet(r) > 0).toList();
+    final alinanlar = kayit.where((r) => toD(r['alinan']) > 0).toList();
+    final giderler = S.giderler.where((r) => r['tarih'] == g).toList();
+    final mazot = S.mazot.where((r) => r['tarih'] == g).toList();
+    final isTop = sum(isler, borc), alinan = sum(alinanlar, (r) => toD(r['alinan'])), gider = sum(giderler, (r) => toD(r['tutar']));
+    final verilen = sum(mazot.where((r) => r['tur'] != 'giren'), (r) => toD(r['litre']));
+    final giren = sum(mazot.where((r) => r['tur'] == 'giren'), (r) => toD(r['litre']));
+    final firma = (S.ayar['firma'] ?? '').trim();
+
+    final b = <String>['${firma.isEmpty ? '' : '$firma\n'}GÜN SONU ÖZETİ – ${dshow(g)}', ''];
+    b.add('İŞLER (${isler.length}): ${tl(isTop)}');
+    for (final r in isler) {
+      final m = (r['makina'] ?? '').trim();
+      b.add('• ${_ad(r, 'musteri', 'Belirsiz')}${m.isEmpty ? '' : ' – $m'}: ${tl(borc(r))}');
+    }
+    b.addAll(['', 'ALINAN PARA: ${tl(alinan)}']);
+    for (final r in alinanlar) {
+      b.add('• ${_ad(r, 'musteri', 'Belirsiz')}: ${tl(toD(r['alinan']))}');
+    }
+    b.addAll(['', 'HARCAMALAR: ${tl(gider)}']);
+    for (final r in giderler) {
+      b.add('• ${_ad(r, 'kalem', 'Diğer')}: ${tl(toD(r['tutar']))}');
+    }
+    b.addAll(['', 'MAZOT']);
+    b.add('• Makinelere verilen/alınan: ${f2(verilen)} L');
+    if (giren > 0) b.add('• Depoya giren: ${f2(giren)} L');
+    b.add('• Depoda şu an: ${f2(S.depo)} L');
+
+    final v = <String>[];
+    for (final r in S.cek.where((r) => (r['durum'] ?? 'bekliyor') == 'bekliyor' && r['vade'] == yarin)) {
+      v.add('• ${r['tur'] == 'senet' ? 'Senet' : 'Çek'}: ${_ad(r, 'musteri', 'Belirsiz')} ${tl(toD(r['tutar']))}');
+    }
+    for (final s in S.cust.values.where((s) => s.kalan > 0.5)) {
+      final soz = S.soz[norm(s.name)] ?? '';
+      if (soz.length >= 10 && soz.substring(0, 10) == yarin) v.add('• Ödeme sözü: ${s.name} (kalan ${tl(s.kalan)})');
+    }
+    for (final r in S.notlar.where((r) => r['bitti'] != '1' && r['tarih'] == yarin)) {
+      v.add('• Not: ${r['metin'] ?? ''}');
+    }
+    b.addAll(['', 'ERTESİ GÜN (${dshow(yarin)})']);
+    b.addAll(v.isEmpty ? ['• Kayıtlı vade, ödeme sözü veya not yok.'] : v);
+    return b.join('\n');
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: S,
+      builder: (c, _) {
+        final t = _metin();
+        return Scaffold(
+          appBar: AppBar(title: const Text('Gün sonu özeti')),
+          body: ListView(padding: const EdgeInsets.all(12), children: [
+            Row(children: [
+              IconButton(icon: const Icon(Icons.chevron_left), tooltip: 'Önceki gün', onPressed: () => setState(() => gun = DateTime(gun.year, gun.month, gun.day - 1))),
+              Expanded(child: Text(dshow(_iso(gun)), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+              IconButton(icon: const Icon(Icons.chevron_right), tooltip: 'Sonraki gün', onPressed: () => setState(() => gun = DateTime(gun.year, gun.month, gun.day + 1))),
+            ]),
+            Box(child: SelectableText(t)),
+            const SizedBox(height: 10),
+            FilledButton.icon(icon: const Icon(Icons.send), label: const Text('WhatsApp ile gönder'), onPressed: () => whatsapp(c, null, t)),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+                icon: const Icon(Icons.copy),
+                label: const Text('Metni kopyala'),
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: t));
+                  if (c.mounted) msg(c, 'Özet kopyalandı.');
+                }),
+          ]),
+        );
+      });
+}
+
