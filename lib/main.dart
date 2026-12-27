@@ -16,8 +16,11 @@ import 'platform.dart';
 typedef R = Map<String, String>;
 
 const aylar = ['Tümü', 'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
-const navy = Color(0xFF17181A);
-const amber = Color(0xFFF08A1C);
+// Ana renk Ayarlar'dan seçilir; üst çubuk, seçilen rengin koyu tonudur (turuncuda eski siyah kalır)
+const varsayilanRenk = 0xFFF08A1C;
+int get anaRenkKodu => int.tryParse(S.ayar['ana_renk'] ?? '') ?? varsayilanRenk;
+Color get navy => anaRenkKodu == varsayilanRenk ? const Color(0xFF17181A) : Color.lerp(Color(anaRenkKodu), Colors.black, 0.65)!;
+Color get amber => Color(anaRenkKodu);
 const bg = Color(0xFFF4F5F7);
 const line = Color(0xFFE5E7EB);
 const gold = Color(0xFFF59E0B);
@@ -1260,7 +1263,7 @@ class _EdgeGlowState extends State<EdgeGlow> with SingleTickerProviderStateMixin
 class _EdgePainter extends CustomPainter {
   final Animation<double> a;
   _EdgePainter(this.a) : super(repaint: a);
-  static const _orange = Color(0xFFF08A1C);
+  static Color get _orange => amber;
   static const _hot = Color(0xFFFFD08A);
 
   Shader _v(Rect r) => LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [_orange.withAlpha(0), _hot, _orange.withAlpha(0)]).createShader(r);
@@ -1324,7 +1327,7 @@ Widget brandBand(BuildContext c, double kalan, String donem) {
         child: Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF0C0C0E), Color(0xFF241608), Color(0xFF9A4F0B)]),
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [const Color(0xFF0C0C0E), Color.lerp(Colors.black, amber, 0.15)!, Color.lerp(Colors.black, amber, 0.62)!]),
         borderRadius: BorderRadius.circular(20),
         boxShadow: [BoxShadow(color: amber.withAlpha(60), blurRadius: 18, offset: const Offset(0, 6))],
       ),
@@ -1420,7 +1423,7 @@ class App extends StatelessWidget {
             colorScheme: ColorScheme.fromSeed(seedColor: amber, brightness: Brightness.light),
             scaffoldBackgroundColor: bg,
             pageTransitionsTheme: softPages,
-            appBarTheme: const AppBarTheme(
+            appBarTheme: AppBarTheme(
                 backgroundColor: navy, foregroundColor: Colors.white, elevation: 0, titleTextStyle: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: Colors.white)),
             navigationBarTheme: NavigationBarThemeData(
                 backgroundColor: Colors.white, indicatorColor: amber.withAlpha(70), labelTextStyle: WidgetStateProperty.all(const TextStyle(fontSize: 11, fontWeight: FontWeight.w600))),
@@ -1430,7 +1433,7 @@ class App extends StatelessWidget {
             colorScheme: ColorScheme.fromSeed(seedColor: amber, brightness: Brightness.dark),
             scaffoldBackgroundColor: bgDark,
             pageTransitionsTheme: softPages,
-            appBarTheme: const AppBarTheme(
+            appBarTheme: AppBarTheme(
                 backgroundColor: navy, foregroundColor: Colors.white, elevation: 0, titleTextStyle: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: Colors.white)),
           ),
           builder: (context, child) {
@@ -1536,14 +1539,13 @@ class _HomeState extends State<Home> {
           listenable: S,
           builder: (c, _) {
             // [sıra, ikon, seçili ikon, ad, uyarı sayısı]; sıra -1 = Diğer
+            final secili = altMenu();
             final ana = <List<Object>>[
               [0, Icons.dashboard_outlined, Icons.dashboard, 'Özet', 0],
-              [1, Icons.agriculture_outlined, Icons.agriculture, 'İşler', 0],
-              [3, Icons.groups_outlined, Icons.groups, 'Müşteri', S.gecAlacak.length],
-              [6, Icons.payments_outlined, Icons.payments, 'Gider', 0],
-              [-1, Icons.menu, Icons.menu_open, 'Diğer', S.belgeUyari.length + S.dueCount + S.notUyari.length],
+              for (final n in secili) [n, sekmeler[n]!.$1, sekmeler[n]!.$2, sekmeler[n]!.$3, sekmeUyari(n)],
+              [-1, Icons.menu, Icons.menu_open, 'Diğer', S.notUyari.length + [for (final n in sekmeler.keys) if (!secili.contains(n)) sekmeUyari(n)].fold<int>(0, (a, v) => a + v)],
             ];
-            final digerSecili = !const [0, 1, 3, 6].contains(i);
+            final digerSecili = i != 0 && !secili.contains(i);
             return Material(
               color: cardC(context),
               elevation: 8,
@@ -1595,10 +1597,8 @@ class _HomeState extends State<Home> {
           return SafeArea(
             child: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                sec(Icons.precision_manufacturing, 'Makina', () => setState(() => i = 4), S.belgeUyari.length),
-                sec(Icons.build_circle, 'Bakım', () => setState(() => i = 5), S.dueCount),
-                sec(Icons.local_gas_station, 'Mazot', () => setState(() => i = 2)),
-                sec(Icons.event_available, 'Puantaj', () => setState(() => i = 7)),
+                for (final n in sekmeler.keys)
+                  if (!altMenu().contains(n)) sec(sekmeler[n]!.$2, sekmeler[n]!.$3, () => setState(() => i = n), sekmeUyari(n)),
                 const Divider(height: 1),
                 sec(Icons.description_outlined, 'Fatura takibi', () => push(c, const FaturaPage())),
                 sec(Icons.event_busy, 'Boş gün raporu', () => push(c, const BosGunPage())),
@@ -4660,6 +4660,7 @@ class _AyarState extends State<AyarPage> {
         ),
         const SizedBox(height: 8),
         TextField(controller: pin, keyboardType: TextInputType.number, obscureText: true, maxLength: 6, decoration: const InputDecoration(labelText: 'Uygulama kilidi PIN (4-6 rakam, boş = kilit yok)', helperText: 'PIN kayıt edilince bir kurtarma kodu verilir', border: OutlineInputBorder())),
+        ...ekAyarlar(() => setState(() {})),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Eksik mazot kaydı uyarısı'),
@@ -4843,6 +4844,7 @@ Widget bakimCard(BuildContext c, BStat b) {
 }
 
 Widget bakimBanner() {
+  if (!uyariAcik('bakim')) return const SizedBox();
   final l = S.bakimDurum;
   final g = l.where((b) => b.durum == 'gec').length, y = l.where((b) => b.durum == 'yakin').length;
   if (g + y == 0) return const SizedBox();
@@ -5222,6 +5224,7 @@ Future<LogoPack?> loadLogo() async {
 }
 
 Widget alacakBanner() {
+  if (!uyariAcik('alacak')) return const SizedBox();
   final l = S.gecAlacak;
   if (l.isEmpty) return const SizedBox();
   final t = l.fold<double>(0.0, (a, s) => a + s.kalan);
@@ -5778,7 +5781,7 @@ class _KarState extends State<KarlilikPage> {
                 pad: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 bottom: 8,
                 child: Row(children: [
-                  const Icon(Icons.precision_manufacturing, color: amber),
+                  Icon(Icons.precision_manufacturing, color: amber),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -5800,7 +5803,7 @@ class _KarState extends State<KarlilikPage> {
                 bottom: 8,
                 onTap: acik ? () => karKalemSec(cc) : null,
                 child: Row(children: [
-                  const Icon(Icons.tune, color: amber),
+                  Icon(Icons.tune, color: amber),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -6868,7 +6871,7 @@ class _PinState extends State<PinScreen> {
               ]),
               SizedBox(height: 26, child: err == null ? null : Center(child: Text(err!, style: const TextStyle(color: Colors.redAccent)))),
               for (final row in const [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['', '0', '<']]) Row(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [for (final k in row) _key(k)]),
-              if (bioOn && !kurtar) IconButton(icon: const Icon(Icons.fingerprint, color: amber, size: 44), onPressed: _bio),
+              if (bioOn && !kurtar) IconButton(icon: Icon(Icons.fingerprint, color: amber, size: 44), onPressed: _bio),
               TextButton(
                 onPressed: () => setState(() {
                   kurtar = !kurtar;
@@ -7544,13 +7547,13 @@ Widget uyariBannerlari() => Builder(builder: (c) {
       final cu = <R>[], bu = S.belgeUyari, sg = S.sozGelen;
       final ys = S.ayar['son_yedek'];
       return Column(children: [
-        ...sunumBannerlari(c),
+        if (uyariAcik('sunum')) ...sunumBannerlari(c),
         ...mazotKayitBannerlari(c),
         if (cu.isNotEmpty) _ban(Icons.request_page, orange, '${cu.length} çek/senedin vadesi yaklaştı veya geçti (${tl(sum(cu, (r) => toD(r['tutar'])))}).', () => goTab?.call(8)),
-        if (bu.isNotEmpty) _ban(Icons.badge, red, '${bu.length} makina belgesinin (muayene, sigorta…) süresi dolmak üzere veya doldu.', () => push(c, const BelgePage())),
-        if (S.notUyari.isNotEmpty) _ban(Icons.checklist, orange, '${S.notUyari.length} not: ${S.notUyari.take(3).map((r) => r['metin']).join(', ')}', () => push(c, const NotlarPage())),
-        if (sg.isNotEmpty) _ban(Icons.event_note, blue, '${sg.length} müşterinin ödeme sözü günü geldi.', () => push(c, const TahsilatPage())),
-        if (S.isler.isNotEmpty && (ys == null || ys.isEmpty || daysSince(ys) >= 7)) _ban(Icons.cloud_upload_outlined, grey, ys == null || ys.isEmpty ? 'Henüz yedek almadınız. Dokunup yedeği alın.' : 'Son yedekten ${daysSince(ys)} gün geçti. Dokunup yedeği alın.', () => yedekAl(c)),
+        if (uyariAcik('belge') && bu.isNotEmpty) _ban(Icons.badge, red, '${bu.length} makina belgesinin (muayene, sigorta…) süresi dolmak üzere veya doldu.', () => push(c, const BelgePage())),
+        if (uyariAcik('not') && S.notUyari.isNotEmpty) _ban(Icons.checklist, orange, '${S.notUyari.length} not: ${S.notUyari.take(3).map((r) => r['metin']).join(', ')}', () => push(c, const NotlarPage())),
+        if (uyariAcik('soz') && sg.isNotEmpty) _ban(Icons.event_note, blue, '${sg.length} müşterinin ödeme sözü günü geldi.', () => push(c, const TahsilatPage())),
+        if (uyariAcik('yedek') && S.isler.isNotEmpty && (ys == null || ys.isEmpty || daysSince(ys) >= 7)) _ban(Icons.cloud_upload_outlined, grey, ys == null || ys.isEmpty ? 'Henüz yedek almadınız. Dokunup yedeği alın.' : 'Son yedekten ${daysSince(ys)} gün geçti. Dokunup yedeği alın.', () => yedekAl(c)),
       ]);
     });
 
@@ -9157,14 +9160,14 @@ String sunumAdi(String donem) => donem.length == 4 ? '$donem yılı' : '${aylar[
 
 bool _veriVar(String donem) => S.isler.any((r) => (r['tarih'] ?? '').startsWith(donem)) || S.giderler.any((r) => (r['tarih'] ?? '').startsWith(donem));
 
-// Ayın 3'ünden itibaren geçen ayın, 3 Ocak'tan itibaren geçen yılın sunumu (indirilene kadar) hatırlatılır
+// Ayarlanan günden (varsayılan 3) itibaren geçen ayın, Ocak'ın o gününden itibaren geçen yılın sunumu (indirilene kadar) hatırlatılır
 List<Widget> sunumBannerlari(BuildContext c) {
   final n = DateTime.now();
   final ay = DateTime(n.year, n.month - 1).toIso8601String().substring(0, 7);
   final yil = '${n.year - 1}';
   return [
-    if (n.day >= 3 && S.ayar['sunum_ay'] != ay && _veriVar(ay)) _ban(Icons.slideshow, blue, '${sunumAdi(ay)} sunumu hazır. İndirmek için dokunun.', () => sunumIndir(c, ay)),
-    if ((n.month > 1 || n.day >= 3) && S.ayar['sunum_yil'] != yil && _veriVar(yil)) _ban(Icons.slideshow, green, '${sunumAdi(yil)} sunumu hazır. İndirmek için dokunun.', () => sunumIndir(c, yil)),
+    if (n.day >= sunumGunu && S.ayar['sunum_ay'] != ay && _veriVar(ay)) _ban(Icons.slideshow, blue, '${sunumAdi(ay)} sunumu hazır. İndirmek için dokunun.', () => sunumIndir(c, ay)),
+    if ((n.month > 1 || n.day >= sunumGunu) && S.ayar['sunum_yil'] != yil && _veriVar(yil)) _ban(Icons.slideshow, green, '${sunumAdi(yil)} sunumu hazır. İndirmek için dokunun.', () => sunumIndir(c, yil)),
   ];
 }
 
@@ -9397,5 +9400,83 @@ void mazotEksikGoster(BuildContext c, List<MazotEksik> l) {
                   child: const Text('Mazot ekranına git')),
             ],
           ));
+}
+
+// ============================ KİŞİSEL AYARLAR ============================
+// Alt menüye konabilen ekranlar: sıra -> (ikon, seçili ikon, ad). Özet hep ilk düğmedir
+const sekmeler = <int, (IconData, IconData, String)>{
+  1: (Icons.agriculture_outlined, Icons.agriculture, 'İşler'),
+  3: (Icons.groups_outlined, Icons.groups, 'Müşteri'),
+  6: (Icons.payments_outlined, Icons.payments, 'Gider'),
+  2: (Icons.local_gas_station_outlined, Icons.local_gas_station, 'Mazot'),
+  4: (Icons.precision_manufacturing_outlined, Icons.precision_manufacturing, 'Makina'),
+  5: (Icons.build_circle_outlined, Icons.build_circle, 'Bakım'),
+  7: (Icons.event_available_outlined, Icons.event_available, 'Puantaj'),
+};
+
+// Seçili en çok 3 ekran (Ayarlar'da hiç dokunulmadıysa İşler, Müşteri, Gider)
+List<int> altMenu() {
+  final v = S.ayar['alt_menu'];
+  if (v == null) return [1, 3, 6];
+  return [
+    for (final p in v.split(','))
+      if (sekmeler.containsKey(int.tryParse(p))) int.parse(p)
+  ].take(3).toList();
+}
+
+int sekmeUyari(int n) => n == 3 ? S.gecAlacak.length : (n == 4 ? S.belgeUyari.length : (n == 5 ? S.dueCount : 0));
+
+bool uyariAcik(String ad) => S.ayar['uy_$ad'] != '0';
+
+int get sunumGunu => (int.tryParse(S.ayar['sunum_gun'] ?? '') ?? 3).clamp(1, 28);
+
+const anaRenkler = <int, String>{
+  varsayilanRenk: 'Turuncu', 0xFF2563EB: 'Mavi', 0xFF15803D: 'Yeşil', 0xFFDC2626: 'Kırmızı',
+  0xFF7C3AED: 'Mor', 0xFF0F766E: 'Petrol', 0xFFCA8A04: 'Sarı', 0xFF475569: 'Gri',
+};
+
+const uyariAdlari = <String, String>{
+  'bakim': 'Bakım', 'alacak': 'Geciken alacak', 'belge': 'Makina belgeleri', 'not': 'Notlar',
+  'soz': 'Ödeme sözü', 'yedek': 'Yedek hatırlatma', 'sunum': 'Aylık / yıllık sunum',
+};
+
+List<Widget> ekAyarlar(VoidCallback yenile) {
+  void kaydet(String k, String v) {
+    S.ayar[k] = v;
+    S.commit();
+    yenile();
+  }
+
+  Widget baslik(String t) => Padding(padding: const EdgeInsets.only(top: 14, bottom: 6), child: Text(t, style: const TextStyle(fontWeight: FontWeight.w700)));
+  final menu = altMenu();
+  return [
+    baslik('Ana renk'),
+    Wrap(spacing: 8, runSpacing: 6, children: [
+      for (final e in anaRenkler.entries)
+        ChoiceChip(avatar: CircleAvatar(backgroundColor: Color(e.key)), showCheckmark: false, label: Text(e.value), selected: anaRenkKodu == e.key, onSelected: (_) => kaydet('ana_renk', '${e.key}')),
+    ]),
+    baslik('Alt menü (Özet ve Diğer sabit, en çok 3 ekran seçin)'),
+    Wrap(spacing: 8, runSpacing: 6, children: [
+      for (final e in sekmeler.entries)
+        FilterChip(
+            label: Text(e.value.$3),
+            selected: menu.contains(e.key),
+            onSelected: !menu.contains(e.key) && menu.length >= 3 ? null : (v) => kaydet('alt_menu', (v ? [...menu, e.key] : menu.where((n) => n != e.key)).join(','))),
+    ]),
+    const Text('Başka ekran eklemek için önce seçili birini kaldırın. Sıra, seçtiğiniz sıradır.', style: TextStyle(fontSize: 12, color: grey)),
+    baslik('Özet ekranındaki uyarılar'),
+    for (final e in uyariAdlari.entries)
+      SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, title: Text(e.value), value: uyariAcik(e.key), onChanged: (v) => kaydet('uy_${e.key}', v ? '1' : '0')),
+    ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text('Sunum günü'),
+      subtitle: const Text('Ayın bu gününden itibaren geçen ayın sunumu hatırlatılır', style: TextStyle(fontSize: 12)),
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        IconButton(icon: const Icon(Icons.remove_circle_outline), tooltip: 'Azalt', onPressed: sunumGunu <= 1 ? null : () => kaydet('sunum_gun', '${sunumGunu - 1}')),
+        Text('$sunumGunu', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+        IconButton(icon: const Icon(Icons.add_circle_outline), tooltip: 'Artır', onPressed: sunumGunu >= 28 ? null : () => kaydet('sunum_gun', '${sunumGunu + 1}')),
+      ]),
+    ),
+  ];
 }
 
