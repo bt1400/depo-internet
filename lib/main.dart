@@ -1328,7 +1328,11 @@ Widget brandBand(BuildContext c, double kalan, String donem) {
         borderRadius: BorderRadius.circular(20),
         boxShadow: [BoxShadow(color: amber.withAlpha(60), blurRadius: 18, offset: const Offset(0, 6))],
       ),
-      child: Row(children: [
+      child: LayoutBuilder(builder: (lc, cons) {
+        final genis = cons.maxWidth >= 560;
+        final soz = Text('“${gununSozu()}”',
+            textAlign: TextAlign.right, style: TextStyle(color: Colors.white.withAlpha(230), fontSize: genis ? 15 : 12.5, fontStyle: FontStyle.italic, fontWeight: FontWeight.w600, height: 1.35));
+        final ust = Row(children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(16),
           child: Image.asset('assets/logo.png', width: 92, height: 92, fit: BoxFit.cover, errorBuilder: (a, b, e) => const SizedBox(width: 92, height: 92)),
@@ -1348,7 +1352,11 @@ Widget brandBand(BuildContext c, double kalan, String donem) {
             ]),
           ]),
         ),
-      ]),
+        if (genis) ...[const SizedBox(width: 16), SizedBox(width: cons.maxWidth * 0.3, child: soz)],
+      ]);
+        // Dar ekranda sağda yer kalmadığı için söz altta, sağa yaslı durur
+        return genis ? ust : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [ust, const SizedBox(height: 10), soz]);
+      }),
     ),
       ),
     ),
@@ -8568,9 +8576,10 @@ class _BosGunState extends State<BosGunPage> {
     var dolu = 0, bos = 0, pazar = 0;
     for (final mo in aylarListe) {
       final b = _bosGunler(name, mo);
+      final p = b.where((g) => pazarMi(mo, g)).length;
       dolu += gunSayisi(mo) - b.length;
-      bos += b.length;
-      pazar += b.where((g) => pazarMi(mo, g)).length;
+      bos += b.length - p; // boş sayısına pazarlar girmez
+      pazar += p;
     }
     return (dolu, bos, pazar);
   }
@@ -8579,25 +8588,29 @@ class _BosGunState extends State<BosGunPage> {
   int _pazarSayisi(int mo) => [for (var g = 1; g <= gunSayisi(mo); g++) if (pazarMi(mo, g)) g].length;
   int get toplamPazar => aylarListe.fold<int>(0, (a, mo) => a + _pazarSayisi(mo));
 
+  int _bosPazar(String name, int mo) => _bosGunler(name, mo).where((g) => pazarMi(mo, g)).length;
+  int _bosSayisi(String name, int mo) => _bosGunler(name, mo).length - _bosPazar(name, mo);
+
   String _gunMetni(int mo, List<int> bos) => bos.map((g) => pazarMi(mo, g) ? '$kirmiziIm$g' : '$g').join(', ');
 
   Rep _rapor() {
     final rows = <List<Object>>[];
-    var calisan = 0, bosT = 0;
+    var calisan = 0, bosT = 0, pazarT = 0;
     for (final name in makinalar) {
       final (dolu, bos, pazar) = _toplam(name);
       calisan += dolu;
       bosT += bos;
-      rows.add([name, '$dolu', '$bos', '$pazar', if (!yillik) _gunMetni(ay.month, _bosGunler(name, ay.month))]);
+      pazarT += pazar;
+      rows.add([name, '$dolu', '$pazar', '$bos', if (!yillik) _gunMetni(ay.month, _bosGunler(name, ay.month))]);
     }
-    return Rep('Boş Gün Raporu', ['Makina', 'Çalıştı', 'Boş', 'Boş pazar', if (!yillik) 'Boş günler'], rows,
+    return Rep('Boş Gün Raporu', ['Makina', 'Çalıştı', 'Pazar', 'Boş', if (!yillik) 'Boş günler'], rows,
         sub: '${yillik ? '${ay.year} yılı' : '${aylar[ay.month]} ${ay.year}'} · Toplam pazar: $toplamPazar · kırmızı günler pazar',
-        foot: ['TOPLAM', '$calisan', '$bosT', '', if (!yillik) ''],
+        foot: ['TOPLAM', '$calisan', '$pazarT', '$bosT', if (!yillik) ''],
         extra: [
           if (yillik)
             for (final name in makinalar)
-              Rep(name, ['Ay', 'Çalıştı', 'Boş', 'Pazar', 'Boş günler'], [
-                for (final mo in aylarListe) [aylar[mo], '${gunSayisi(mo) - _bosGunler(name, mo).length}', '${_bosGunler(name, mo).length}', '${_pazarSayisi(mo)}', _gunMetni(mo, _bosGunler(name, mo))]
+              Rep(name, ['Ay', 'Çalıştı', 'Pazar', 'Boş', 'Boş günler'], [
+                for (final mo in aylarListe) [aylar[mo], '${gunSayisi(mo) - _bosGunler(name, mo).length}', '${_bosPazar(name, mo)}', '${_bosSayisi(name, mo)}', _gunMetni(mo, _bosGunler(name, mo))]
               ], sub: '${ay.year} yılı · Toplam pazar: $toplamPazar · kırmızı günler pazar'),
         ]);
   }
@@ -8633,13 +8646,12 @@ class _BosGunState extends State<BosGunPage> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
                 Expanded(child: Text(name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
-                Text('Çalıştı $dolu · Boş $bos', style: TextStyle(fontWeight: FontWeight.w700, color: bos > dolu ? red : green)),
+                Text('Çalıştı $dolu · Pazar $pazar · Boş $bos', style: TextStyle(fontWeight: FontWeight.w700, color: bos > dolu ? red : green)),
               ]),
               const SizedBox(height: 6),
               LinearProgressIndicator(value: dolu + bos == 0 ? 0.0 : dolu / (dolu + bos), minHeight: 6, color: green, backgroundColor: red.withAlpha(50)),
-              Padding(padding: const EdgeInsets.only(top: 4), child: Text('Toplam $toplamPazar pazar: $pazar boş, ${toplamPazar - pazar} çalışıldı', style: const TextStyle(fontSize: 12, color: red, fontWeight: FontWeight.w600))),
               for (final mo in aylarListe)
-                if (_bosGunler(name, mo).isNotEmpty) _gunler(yillik ? '${aylar[mo]} (${_bosGunler(name, mo).length}): ' : 'Boş günler: ', mo, _bosGunler(name, mo)),
+                if (_bosGunler(name, mo).isNotEmpty) _gunler(yillik ? '${aylar[mo]} (${_bosSayisi(name, mo)}): ' : 'Boş günler: ', mo, _bosGunler(name, mo)),
             ]),
           ));
         }
@@ -8671,4 +8683,104 @@ class _BosGunState extends State<BosGunPage> {
           ]),
         );
       });
+}
+
+// ---- Günün sözü (atasözleri), her gün sıradaki gösterilir ----
+const _sozler = [
+  'Damlaya damlaya göl olur.',
+  'Sabreden derviş muradına ermiş.',
+  'İşleyen demir pas tutmaz.',
+  'Emek olmadan yemek olmaz.',
+  'Ak akçe kara gün içindir.',
+  'Ayağını yorganına göre uzat.',
+  'Bugünün işini yarına bırakma.',
+  'Tatlı dil yılanı deliğinden çıkarır.',
+  'Bir elin nesi var, iki elin sesi var.',
+  'Acele işe şeytan karışır.',
+  'Ne ekersen onu biçersin.',
+  'Güneş girmeyen eve doktor girer.',
+  'Sakla samanı, gelir zamanı.',
+  'Dost kara günde belli olur.',
+  'Söz gümüşse sükût altındır.',
+  'Borç yiğidin kamçısıdır.',
+  'Az veren candan, çok veren maldan.',
+  'Taşıma su ile değirmen dönmez.',
+  'Yuvarlanan taş yosun tutmaz.',
+  'Bin bilsen de bir bilene danış.',
+  'İki dinle, bir söyle.',
+  'Komşu komşunun külüne muhtaçtır.',
+  'Körle yatan şaşı kalkar.',
+  'Üzüm üzüme baka baka kararır.',
+  'Ağaç yaşken eğilir.',
+  'Erken kalkan yol alır.',
+  'Kaz gelecek yerden tavuk esirgenmez.',
+  'Sütten ağzı yanan yoğurdu üfleyerek yer.',
+  'Görünen köy kılavuz istemez.',
+  'Çok gezen çok bilir.',
+  'Her yokuşun bir inişi vardır.',
+  'Sora sora Bağdat bulunur.',
+  'Gülü seven dikenine katlanır.',
+  'Bal tutan parmağını yalar.',
+  'Nerede birlik, orada dirlik.',
+  'Akıl yaşta değil baştadır.',
+  'Hazıra dağ dayanmaz.',
+  'Sabrın sonu selamettir.',
+  'Zahmetsiz rahmet olmaz.',
+  'Aç tavuk kendini buğday ambarında görür.',
+  'Ağır ol da molla desinler.',
+  'Alet işler, el övünür.',
+  'Balık baştan kokar.',
+  'Başa gelen çekilir.',
+  'Bir fincan kahvenin kırk yıl hatırı vardır.',
+  'Can boğazdan gelir.',
+  'Denize düşen yılana sarılır.',
+  'Dereyi görmeden paçaları sıvama.',
+  'El elden üstündür.',
+  'Eldeki bir kuş daldaki iki kuştan iyidir.',
+  'Fazla mal göz çıkarmaz.',
+  'Gençlikte taş taşı, ihtiyarlıkta ye aşı.',
+  'Gözden ırak olan gönülden de ırak olur.',
+  'Haydan gelen huya gider.',
+  'Her işin başı sağlık.',
+  'İnsan yedisinde neyse yetmişinde de odur.',
+  'İyilik eden iyilik bulur.',
+  'Kalp kalbe karşıdır.',
+  'Keskin sirke küpüne zarar.',
+  'Kervan yolda düzülür.',
+  'Lafla peynir gemisi yürümez.',
+  'Mart kapıdan baktırır, kazma kürek yaktırır.',
+  'Meyve veren ağaç taşlanır.',
+  'Minareyi çalan kılıfını hazırlar.',
+  'Öfkeyle kalkan zararla oturur.',
+  'Pilav yiyen kaşığını yanında taşır.',
+  'Rüzgâr eken fırtına biçer.',
+  'Son pişmanlık fayda etmez.',
+  'Tencere yuvarlanmış, kapağını bulmuş.',
+  'Ummadık taş baş yarar.',
+  'Vakit nakittir.',
+  'Yalancının mumu yatsıya kadar yanar.',
+  'Yerinde ağır olan kazanır.',
+  'Yiğit lakabıyla anılır.',
+  'Zararın neresinden dönülse kârdır.',
+  'Bakarsan bağ olur, bakmazsan dağ olur.',
+  'Ağlamayan çocuğa meme vermezler.',
+  'Çalışan kazanır.',
+  'Kazma elin kuyusunu, kazarlar kuyunu.',
+  'Misafir umduğunu değil bulduğunu yer.',
+  'Ne oldum dememeli, ne olacağım demeli.',
+  'Ölçmeden biçme.',
+  'Su akarken testiyi doldurmalı.',
+  'Terazi var, tartı var; her işin bir vakti var.',
+  'Yavaş giden yorulmaz.',
+  'Atılan ok geri dönmez.',
+  'Baki kalan bu kubbede hoş bir sada imiş.',
+  'Doğruluk dost kapısıdır.',
+  'Sel gider, kum kalır.',
+  'Hamama giren terler.',
+];
+
+String gununSozu() {
+  final n = DateTime.now();
+  final gun = DateTime.utc(n.year, n.month, n.day).difference(DateTime.utc(2026)).inDays;
+  return _sozler[gun % _sozler.length];
 }
