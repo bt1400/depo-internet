@@ -2171,9 +2171,12 @@ class Rep {
   Rep(this.title, this.head, this.rows, {this.sub = '', this.foot = const [], this.money = const {}, this.extra = const [], this.photo});
 }
 
+// Raporda başına bu işaret konan parça (", " ile ayrılmış) kırmızı yazılır
+const kirmiziIm = '\u0001';
+
 String cellText(Object v, int col, Rep r, {bool pdf = false}) {
   if (v is num) return r.money.contains(col) ? tl(v.toDouble(), pdf ? 'TL' : '₺') : f2(v.toDouble());
-  return v.toString();
+  return v.toString().replaceAll(kirmiziIm, '');
 }
 
 String toText(Rep r) {
@@ -2216,6 +2219,20 @@ List<pw.Widget> _pdfBlock(Rep r, {pw.ImageProvider? logo, bool dark = false, pw.
             alignment: right[i] ? pw.Alignment.centerRight : pw.Alignment.centerLeft,
             child: pw.Text(t, style: pw.TextStyle(fontSize: 8.5, fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal, color: color))),
       );
+  pw.Widget renkliHucre(String ham) {
+    final p = ham.split(', ');
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 3.5),
+      child: pw.RichText(
+          text: pw.TextSpan(style: const pw.TextStyle(fontSize: 8.5), children: [
+        for (var j = 0; j < p.length; j++)
+          pw.TextSpan(
+              text: '${p[j].replaceAll(kirmiziIm, '')}${j < p.length - 1 ? ', ' : ''}',
+              style: p[j].startsWith(kirmiziIm) ? pw.TextStyle(color: pRed, fontWeight: pw.FontWeight.bold) : null),
+      ])),
+    );
+  }
+
   return [
     pw.Container(
       width: double.infinity,
@@ -2248,7 +2265,7 @@ List<pw.Widget> _pdfBlock(Rep r, {pw.ImageProvider? logo, bool dark = false, pw.
         for (var k = 0; k < r.rows.length; k++)
           pw.TableRow(
               decoration: k.isOdd ? pw.BoxDecoration(color: PdfColor.fromHex('#FFF7ED')) : null,
-              children: [for (var i = 0; i < n; i++) cell(cellText(r.rows[k][i], i, r, pdf: true), i, color: negRed(r.rows[k][i]))]),
+              children: [for (var i = 0; i < n; i++) r.rows[k][i].toString().contains(kirmiziIm) ? renkliHucre(r.rows[k][i].toString()) : cell(cellText(r.rows[k][i], i, r, pdf: true), i, color: negRed(r.rows[k][i]))]),
         if (r.foot.isNotEmpty)
           pw.TableRow(
               decoration: pw.BoxDecoration(color: PdfColor.fromHex('#FFD9A0')),
@@ -2408,6 +2425,14 @@ String _sheetXml(Rep r) {
       final ref = '${_col(ci)}${ri + 1}';
       if (v is num) {
         b.write('<c r="$ref" s="$s"><v>$v</v></c>');
+      } else if (v.toString().contains(kirmiziIm)) {
+        final p = v.toString().split(', ');
+        b.write('<c r="$ref" s="$s" t="inlineStr"><is>');
+        for (var j = 0; j < p.length; j++) {
+          final stil = p[j].startsWith(kirmiziIm) ? '<b/><color rgb="FFDC2626"/>' : '';
+          b.write('<r><rPr>$stil<sz val="11"/><rFont val="Calibri"/></rPr><t xml:space="preserve">${_esc(p[j].replaceAll(kirmiziIm, ''))}${j < p.length - 1 ? ', ' : ''}</t></r>');
+        }
+        b.write('</is></c>');
       } else {
         b.write('<c r="$ref" s="$s" t="inlineStr"><is><t xml:space="preserve">${_esc(v.toString())}</t></is></c>');
       }
@@ -3609,8 +3634,34 @@ class MusteriDetay extends StatelessWidget {
 }
 
 // ============================ MAKİNA ============================
-class MakinaTab extends StatelessWidget {
+class MakinaTab extends StatefulWidget {
   const MakinaTab({super.key});
+  @override
+  State<MakinaTab> createState() => _MakinaTabState();
+}
+
+class _MakinaTabState extends State<MakinaTab> {
+  final secili = <String>{}; // boş = tüm makinalar
+
+  // Özet tablo; makina seçildiyse her birinin ayrıntısı da eklenir
+  Rep _rapor() {
+    final m = ayF.value;
+    final l = S.makinaStat(m).where((s) => secili.isEmpty ? s.active : secili.contains(s.name)).toList();
+    double top(double Function(MStat) f) => l.fold<double>(0.0, (a, s) => a + f(s));
+    final ayrinti = [
+      for (final s in l)
+        if (secili.isNotEmpty) repMakina(m, s.name)
+    ];
+    return Rep('Makina Raporu', ['Makina', 'Çalışma', 'Mazot L', 'L/birim', 'Gelir', 'Mazot ₺', 'Kâr'],
+        [for (final s in l) [s.name, s.calisma, s.litre, s.lPerUnit, s.gelir, s.mazotTl, s.kar]],
+        sub: 'Dönem: ${donemAdi(m)}',
+        foot: ['TOPLAM', '', top((s) => s.litre), '', top((s) => s.gelir), top((s) => s.mazotTl), top((s) => s.kar)],
+        money: {4, 5, 6},
+        extra: [
+          for (final d in ayrinti) ...[d, ...d.extra]
+        ]);
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
       listenable: Listenable.merge([S, ayF]),
@@ -3623,11 +3674,20 @@ class MakinaTab extends StatelessWidget {
                 icon: Badge(isLabelVisible: S.belgeUyari.isNotEmpty, label: Text('${S.belgeUyari.length}'), child: const Icon(Icons.badge_outlined)),
                 tooltip: 'Belgeler (muayene, sigorta…)',
                 onPressed: () => push(c, const BelgePage())),
+            IconButton(icon: const Icon(Icons.picture_as_pdf), tooltip: 'PDF / Excel', onPressed: () => exportSheet(c, 'Makina raporu', (a, b) => _rapor())),
             const AyDrop(),
           ]),
           body: ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 90), children: [
+            if (l.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Wrap(spacing: 6, runSpacing: 4, children: [
+                  FilterChip(label: const Text('Tümü'), selected: secili.isEmpty, onSelected: (_) => setState(secili.clear)),
+                  for (final n in S.makinalar) FilterChip(label: Text(n), selected: secili.contains(n), onSelected: (v) => setState(() => v ? secili.add(n) : secili.remove(n))),
+                ]),
+              ),
             if (l.isEmpty) const EmptyState('Henüz makina yok. Sağ alttaki + ile ekleyin.', icon: Icons.precision_manufacturing),
-            for (final s in l)
+            for (final s in l.where((x) => secili.isEmpty || secili.contains(x.name)))
               Box(
                 onTap: () => push(c, MakinaDetay(s.name)),
                 child: Row(children: [
@@ -3664,6 +3724,12 @@ class MakinaTab extends StatelessWidget {
         );
       });
 }
+
+// Tek satırlık "etiket: değer"
+Widget _ozet(String ad, String deger, [Color? renk]) => Row(children: [
+      Text('$ad: ', style: const TextStyle(fontSize: 12, color: grey)),
+      Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(deger, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: renk)))),
+    ]);
 
 class MakinaDetay extends StatelessWidget {
   final String name;
@@ -3735,19 +3801,19 @@ class MakinaDetay extends StatelessWidget {
                 const Text('Değiştir', style: TextStyle(color: grey)),
               ]),
             ),
-            GridView.count(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              crossAxisCount: 2,
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: 2.1 / yaziK,
-              children: [
-                StatCard('Çalışma', st.active ? st.calisma : '-', icon: Icons.timer_outlined),
-                StatCard('Gelir', tl(st.gelir), icon: Icons.trending_up),
-                StatCard('Yakıt (depo + dışarıdan)', '${f2(st.litre)} L', icon: Icons.local_gas_station),
-                StatCard('Kâr', tl(st.kar), color: signC(st.kar), icon: Icons.account_balance_wallet_outlined),
-              ],
+            Box(
+              pad: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Column(children: [
+                Row(children: [
+                  Expanded(child: _ozet('Çalışma', st.active ? st.calisma : '-')),
+                  Expanded(child: _ozet('Gelir', tl(st.gelir))),
+                ]),
+                const SizedBox(height: 6),
+                Row(children: [
+                  Expanded(child: _ozet('Yakıt', '${f2(st.litre)} L')),
+                  Expanded(child: _ozet('Kâr', tl(st.kar), signC(st.kar))),
+                ]),
+              ]),
             ),
             secTitle('Yakıt kayıtları (depodan + dışarıdan alım)'),
             if (fuel.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('Kayıt yok', style: TextStyle(color: grey))),
@@ -8388,38 +8454,86 @@ class BosGunPage extends StatefulWidget {
 
 class _BosGunState extends State<BosGunPage> {
   DateTime ay = DateTime(DateTime.now().year, DateTime.now().month);
+  bool yillik = false;
   final secili = <String>{}; // boş = tüm makinalar
 
-  bool get buAy => ay.year == DateTime.now().year && ay.month == DateTime.now().month;
-  int get gunSayisi => buAy ? DateTime.now().day : DateTime(ay.year, ay.month + 1, 0).day;
+  bool get sonDonem => yillik ? ay.year >= DateTime.now().year : (ay.year == DateTime.now().year && ay.month == DateTime.now().month);
   List<String> get makinalar => S.makinalar.where((n) => secili.isEmpty || secili.contains(n)).toList();
+  // Yıllıkta seçili yılın bugüne kadarki ayları
+  List<int> get aylarListe => yillik ? [for (var i = 1; i <= (ay.year == DateTime.now().year ? DateTime.now().month : 12); i++) i] : [ay.month];
+  int gunSayisi(int mo) {
+    final now = DateTime.now();
+    return (ay.year == now.year && mo == now.month) ? now.day : DateTime(ay.year, mo + 1, 0).day;
+  }
 
-  List<int> _bosGunler(String name) {
-    final on = '${ay.year}-${ay.month.toString().padLeft(2, '0')}';
+  bool pazarMi(int mo, int g) => DateTime(ay.year, mo, g).weekday == DateTime.sunday;
+
+  List<int> _bosGunler(String name, int mo) {
+    final on = '${ay.year}-${mo.toString().padLeft(2, '0')}';
     final calisti = <int>{
       for (final r in S.isler)
         if (norm(r['makina'] ?? '') == norm(name) && (r['tarih'] ?? '').startsWith(on) && (r['tarih'] ?? '').length >= 10) int.tryParse(r['tarih']!.substring(8, 10)) ?? 0
     };
     return [
-      for (var g = 1; g <= gunSayisi; g++)
+      for (var g = 1; g <= gunSayisi(mo); g++)
         if (!calisti.contains(g)) g
     ];
   }
+
+  // Çalışılan, boş ve boş pazar sayısı
+  (int, int, int) _toplam(String name) {
+    var dolu = 0, bos = 0, pazar = 0;
+    for (final mo in aylarListe) {
+      final b = _bosGunler(name, mo);
+      dolu += gunSayisi(mo) - b.length;
+      bos += b.length;
+      pazar += b.where((g) => pazarMi(mo, g)).length;
+    }
+    return (dolu, bos, pazar);
+  }
+
+  String _gunMetni(int mo, List<int> bos) => bos.map((g) => pazarMi(mo, g) ? '$kirmiziIm$g' : '$g').join(', ');
 
   Rep _rapor() {
     final rows = <List<Object>>[];
     var calisan = 0, bosT = 0;
     for (final name in makinalar) {
-      final bos = _bosGunler(name);
-      calisan += gunSayisi - bos.length;
-      bosT += bos.length;
-      rows.add([name, '${gunSayisi - bos.length}', '${bos.length}', bos.join(', ')]);
+      final (dolu, bos, _) = _toplam(name);
+      calisan += dolu;
+      bosT += bos;
+      rows.add([name, '$dolu', '$bos', if (!yillik) _gunMetni(ay.month, _bosGunler(name, ay.month))]);
     }
-    return Rep('Boş Gün Raporu', ['Makina', 'Çalıştı', 'Boş', 'Boş günler'], rows,
-        sub: '${aylar[ay.month]} ${ay.year} · $gunSayisi gün', foot: ['TOPLAM', '$calisan', '$bosT', '']);
+    return Rep('Boş Gün Raporu', ['Makina', 'Çalıştı', 'Boş', if (!yillik) 'Boş günler'], rows,
+        sub: '${yillik ? '${ay.year} yılı' : '${aylar[ay.month]} ${ay.year}'} · kırmızı günler pazar',
+        foot: ['TOPLAM', '$calisan', '$bosT', if (!yillik) ''],
+        extra: [
+          if (yillik)
+            for (final name in makinalar)
+              Rep(name, ['Ay', 'Çalıştı', 'Boş', 'Boş günler'], [
+                for (final mo in aylarListe) [aylar[mo], '${gunSayisi(mo) - _bosGunler(name, mo).length}', '${_bosGunler(name, mo).length}', _gunMetni(mo, _bosGunler(name, mo))]
+              ], sub: '${ay.year} yılı · kırmızı günler pazar'),
+        ]);
   }
 
   void _paylas(BuildContext c) => exportSheet(c, 'Boş gün raporu', (a, b) => _rapor());
+
+  void _kaydir(int yon) {
+    final now = DateTime.now();
+    var d = yillik ? DateTime(ay.year + yon, ay.month) : DateTime(ay.year, ay.month + yon);
+    if (d.isAfter(now)) d = DateTime(now.year, now.month);
+    setState(() => ay = d);
+  }
+
+  Widget _gunler(String baslik, int mo, List<int> bos) => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text.rich(TextSpan(style: const TextStyle(fontSize: 12, color: grey), children: [
+          TextSpan(text: baslik, style: const TextStyle(fontWeight: FontWeight.w700)),
+          for (var j = 0; j < bos.length; j++) ...[
+            TextSpan(text: '${bos[j]}', style: pazarMi(mo, bos[j]) ? const TextStyle(color: red, fontWeight: FontWeight.w800) : null),
+            if (j < bos.length - 1) const TextSpan(text: ', '),
+          ],
+        ])),
+      );
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -8427,21 +8541,18 @@ class _BosGunState extends State<BosGunPage> {
       builder: (c, _) {
         final kartlar = <Widget>[];
         for (final name in makinalar) {
-          final bos = _bosGunler(name);
-          final pazar = bos.where((g) => DateTime(ay.year, ay.month, g).weekday == DateTime.sunday).length;
-          final dolu = gunSayisi - bos.length;
+          final (dolu, bos, pazar) = _toplam(name);
           kartlar.add(Box(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
                 Expanded(child: Text(name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
-                Text('Çalıştı $dolu · Boş ${bos.length}', style: TextStyle(fontWeight: FontWeight.w700, color: bos.length > dolu ? red : green)),
+                Text('Çalıştı $dolu · Boş $bos', style: TextStyle(fontWeight: FontWeight.w700, color: bos > dolu ? red : green)),
               ]),
               const SizedBox(height: 6),
-              LinearProgressIndicator(value: dolu / gunSayisi, minHeight: 6, color: green, backgroundColor: red.withAlpha(50)),
-              if (bos.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text('Boş günler: ${bos.join(', ')}${pazar > 0 ? ' ($pazar tanesi pazar)' : ''}', style: const TextStyle(fontSize: 12, color: grey)),
-              ],
+              LinearProgressIndicator(value: dolu + bos == 0 ? 0.0 : dolu / (dolu + bos), minHeight: 6, color: green, backgroundColor: red.withAlpha(50)),
+              if (pazar > 0) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Boş günlerin $pazar tanesi pazar', style: const TextStyle(fontSize: 12, color: red))),
+              for (final mo in aylarListe)
+                if (_bosGunler(name, mo).isNotEmpty) _gunler(yillik ? '${aylar[mo]} (${_bosGunler(name, mo).length}): ' : 'Boş günler: ', mo, _bosGunler(name, mo)),
             ]),
           ));
         }
@@ -8450,10 +8561,14 @@ class _BosGunState extends State<BosGunPage> {
             IconButton(icon: const Icon(Icons.picture_as_pdf), tooltip: 'PDF / Excel', onPressed: kartlar.isEmpty ? null : () => _paylas(c)),
           ]),
           body: ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 40), children: [
+            Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
+              ChoiceChip(label: const Text('Aylık'), selected: !yillik, onSelected: (_) => setState(() => yillik = false)),
+              ChoiceChip(label: const Text('Yıllık'), selected: yillik, onSelected: (_) => setState(() => yillik = true)),
+            ]),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              IconButton(icon: const Icon(Icons.chevron_left), onPressed: () => setState(() => ay = DateTime(ay.year, ay.month - 1))),
-              Text('${aylar[ay.month]} ${ay.year}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-              IconButton(icon: const Icon(Icons.chevron_right), onPressed: buAy ? null : () => setState(() => ay = DateTime(ay.year, ay.month + 1))),
+              IconButton(icon: const Icon(Icons.chevron_left), onPressed: () => _kaydir(-1)),
+              Text(yillik ? '${ay.year}' : '${aylar[ay.month]} ${ay.year}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+              IconButton(icon: const Icon(Icons.chevron_right), onPressed: sonDonem ? null : () => _kaydir(1)),
             ]),
             Wrap(spacing: 6, runSpacing: 4, children: [
               FilterChip(label: const Text('Tümü'), selected: secili.isEmpty, onSelected: (_) => setState(secili.clear)),
@@ -8462,7 +8577,7 @@ class _BosGunState extends State<BosGunPage> {
             const SizedBox(height: 10),
             if (kartlar.isEmpty) const EmptyState('Henüz makina yok', icon: Icons.precision_manufacturing),
             ...kartlar,
-            if (kartlar.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 10), child: FilledButton.icon(onPressed: () => _paylas(c), icon: const Icon(Icons.picture_as_pdf), label: const Text('PDF al'))),
+            if (kartlar.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 10), child: FilledButton.icon(onPressed: () => _paylas(c), icon: const Icon(Icons.picture_as_pdf), label: const Text('PDF / Excel al'))),
             const Text('Bir günde o makinaya iş kaydı varsa "çalıştı" sayılır. Birkaç günlük işi tek kayıtla girdiyseniz yalnızca kayıt tarihi sayılır.', style: TextStyle(color: grey, fontSize: 12)),
           ]),
         );
