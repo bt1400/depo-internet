@@ -1616,11 +1616,11 @@ class _HomeState extends State<Home> {
 // ============================ ORTAK BİLEŞENLER ============================
 class Box extends StatelessWidget {
   final Widget child;
-  final VoidCallback? onTap;
+  final VoidCallback? onTap, onLongPress;
   final Color? color, border;
   final EdgeInsets pad;
   final double bottom;
-  const Box({super.key, required this.child, this.onTap, this.color, this.border, this.pad = const EdgeInsets.all(14), this.bottom = 10});
+  const Box({super.key, required this.child, this.onTap, this.onLongPress, this.color, this.border, this.pad = const EdgeInsets.all(14), this.bottom = 10});
   @override
   Widget build(BuildContext context) {
     final d = isDark(context);
@@ -1638,6 +1638,8 @@ class Box extends StatelessWidget {
           child: InkWell(
             borderRadius: BorderRadius.circular(16),
             onTap: onTap,
+            onLongPress: onLongPress,
+            onSecondaryTap: onLongPress, // bilgisayarda sağ tık
             child: Stack(fit: StackFit.passthrough, children: [
               Padding(padding: pad, child: child),
               if (border != null)
@@ -1943,6 +1945,7 @@ class _FormState extends State<_FormSheet> {
       if (f.k == 'kdv_oran' && v.isEmpty) v = S.ayar['kdv_oran'] ?? '20';
       if (f.t == 'd') v = dshow(v.isEmpty ? todayIso() : v);
       if (f.t == 's' && v.isEmpty) v = f.opts.first.split('=').first;
+      if (f.t == 'n') v = BinlikFmt.goster(v);
       ctl[f.k] = TextEditingController(text: v);
     }
   }
@@ -1957,7 +1960,7 @@ class _FormState extends State<_FormSheet> {
         v = r;
         ctl[f.k]!.text = r;
       }
-      o[f.k] = f.t == 'd' ? dparse(v) : v;
+      o[f.k] = f.t == 'd' ? dparse(v) : (f.t == 'n' ? BinlikFmt.duz(v) : v);
     }
     if (!mounted) return;
     Navigator.pop(context, o);
@@ -1970,7 +1973,7 @@ class _FormState extends State<_FormSheet> {
     final k = ctl['makina']?.text ?? '';
     if (k.trim().isEmpty) return;
     final v = S.lastUcret(ctl['musteri']?.text ?? '', k);
-    if (v != null) u.text = v;
+    if (v != null) u.text = BinlikFmt.goster(v);
   }
 
   Widget _field(Fld f) {
@@ -2033,6 +2036,7 @@ class _FormState extends State<_FormSheet> {
               _auto();
             }
           : null,
+      inputFormatters: f.t == 'n' ? [BinlikFmt()] : null,
       keyboardType: f.t == 'n' ? const TextInputType.numberWithOptions(decimal: true) : (f.t == 'm' ? TextInputType.multiline : TextInputType.text),
       minLines: f.t == 'm' ? 2 : 1,
       maxLines: f.t == 'm' ? 5 : 1,
@@ -2950,6 +2954,7 @@ Widget jobRec(BuildContext c, R r) {
       pad: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       bottom: 6,
       onTap: () => editRec(c, S.isler, 'indirim', indirimFl, rec: r),
+      onLongPress: () => isMenusu(c, r),
       child: Row(children: [
         const Icon(Icons.percent, color: orange, size: 20),
         const SizedBox(width: 10),
@@ -2967,6 +2972,7 @@ Widget jobRec(BuildContext c, R r) {
     pad: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
     bottom: 6,
     onTap: () => tah ? tahsilatMenu(c, r) : push(c, IsDetayPage(r['id'] ?? '')),
+    onLongPress: () => isMenusu(c, r),
     child: Row(children: [
       Icon(tah ? Icons.south_west : Icons.construction, color: tah ? green : inkNavy, size: 20),
       const SizedBox(width: 10),
@@ -4078,6 +4084,7 @@ class OzetTab extends StatelessWidget {
               onSelected: (v) => _menu(c, v),
               itemBuilder: (_) => const [
                 PopupMenuItem(value: 'a', child: Text('Ayarlar (firma, logo)')),
+                PopupMenuItem(value: 'o', child: Text('Özet ekranını düzenle')),
                 PopupMenuItem(value: 'b', child: Text('Yedeği panoya kopyala')),
                 PopupMenuItem(value: 'r', child: Text('Panodaki yedeği geri yükle')),
                 PopupMenuItem(value: 'f', child: Text('Yedeği dosya olarak paylaş')),
@@ -4092,6 +4099,8 @@ class OzetTab extends StatelessWidget {
             bakimBanner(),
             alacakBanner(),
             uyariBannerlari(),
+            ...ozetSirala({
+              'kartlar': [
             GridView(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
@@ -4110,8 +4119,14 @@ class OzetTab extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
+              ],
+              'tahsilat': [
             if (borcT > 0) donutTahsilat(false),
+              ],
+              'gider': [
             if (giderTop > 0) donutGider(false),
+              ],
+              'mazot': [
             Box(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Row(children: [Icon(Icons.local_gas_station, size: 18, color: orange), SizedBox(width: 6), Text('Mazot', style: TextStyle(fontWeight: FontWeight.w700))]),
@@ -4121,6 +4136,8 @@ class OzetTab extends StatelessWidget {
                 Text('Ort. litre fiyatı: ${pInfo.aciklama}. Giderde kalem adında “petrol” veya “mazot” geçen ödemeler esas alınır. ${ayF.yil == 0 ? 'Makinaların mazot maliyeti her yılın kendi ortalama fiyatıyla hesaplanır.' : (S.avgPricePeriod(ayF.yil, 0).veri ? 'Makinaların mazot maliyeti ${ayF.yil} yıllık ortalama fiyatla (${tl(S.avgPricePeriod(ayF.yil, 0).price)}) hesaplanır.' : '')}', style: const TextStyle(fontSize: 11.5, color: grey)),
               ]),
             ),
+              ],
+              'kdv': [
             if (kdvT > 0)
               Box(
                 child: Row(children: [
@@ -4130,6 +4147,8 @@ class OzetTab extends StatelessWidget {
                   Text(tl(kdvT), style: const TextStyle(fontWeight: FontWeight.w800)),
                 ]),
               ),
+              ],
+              'karlilik': [
             Builder(
                 builder: (c) => Box(
                       color: const Color(0xFFEFF6FF),
@@ -4142,6 +4161,8 @@ class OzetTab extends StatelessWidget {
                         const Icon(Icons.chevron_right, color: grey),
                       ]),
                     )),
+              ],
+              'teklif': [
             Builder(
                 builder: (c) => Box(
                       onTap: () => teklifHazirla(c),
@@ -4152,6 +4173,8 @@ class OzetTab extends StatelessWidget {
                         const Icon(Icons.chevron_right, color: grey),
                       ]),
                     )),
+              ],
+              'raporlar': [
             secTitle('Raporlar (PDF / Excel)'),
             Box(
               child: Row(children: [
@@ -4183,14 +4206,24 @@ class OzetTab extends StatelessWidget {
                   ),
               ]),
             ),
+              ],
+              'aylik': [
             secTitle('Aylık görünüm · $chartYil'),
             _chart(),
+              ],
+              'aylikTahsilat': [
             secTitle('Aylık tahsilat · $chartYil'),
             _tahsilatAylik(c),
+              ],
+              'kdvAylik': [
             secTitle('KDV tutarı · ${ayF.yil == 0 ? 'Tüm yıllar' : '${ayF.yil}'}'),
             _kdvAylik(),
+              ],
+              'yaslandirma': [
             secTitle('Alacak yaşlandırma · $donem'),
             agingCard(S.agingOf(js)),
+              ],
+              'borclu': [
             secTitle('En çok borçlu 5 müşteri · $donem'),
             if (borclu.isEmpty) const Box(child: Text('Bu dönemde borçlu müşteri yok 🎉')),
             for (final s in borclu)
@@ -4205,6 +4238,8 @@ class OzetTab extends StatelessWidget {
                   Text(tl(s.kalan), style: const TextStyle(fontWeight: FontWeight.w700, color: red)),
                 ]),
               ),
+              ],
+              'top5': [
             secTitle(ayF.yil == 0 ? 'Tüm yılların en büyük 5 müşterisi' : '${ayF.yil} yılının en büyük 5 müşterisi'),
             for (var i = 0; i < S.top5.length; i++)
               Box(
@@ -4220,6 +4255,8 @@ class OzetTab extends StatelessWidget {
                   Text(tl(S.topTutar(S.top5[i])), style: const TextStyle(fontWeight: FontWeight.w700)),
                 ]),
               ),
+              ],
+              'makina': [
             secTitle('Makina analizi · $donem'),
             Box(
               pad: EdgeInsets.zero,
@@ -4256,12 +4293,17 @@ class OzetTab extends StatelessWidget {
               padding: EdgeInsets.all(8),
               child: Text('L/birim: litre ÷ (saat veya sefer). Mazot ₺ = litre × fiyatı girilmiş alımların ortalama litre fiyatı.', style: TextStyle(color: grey, fontSize: 12)),
             ),
+              ],
+            }),
+            Builder(builder: (c) => TextButton.icon(onPressed: () => push(c, const OzetDuzenPage()), icon: const Icon(Icons.tune), label: const Text('Özet ekranını düzenle'))),
           ]),
         );
       });
 
   Future<void> _menu(BuildContext c, String v) async {
-    if (v == 'a') {
+    if (v == 'o') {
+      push(c, const OzetDuzenPage());
+    } else if (v == 'a') {
       push(c, const AyarPage());
     } else if (v == 'x') {
       await yedekXlsxAl(c);
@@ -8335,7 +8377,7 @@ Future<void> faturaKes(BuildContext c, List<R> isler) async {
   final kalanlar = [for (final r in isler) borc(r) - faturaKesilen(r)];
   final tek = isler.length == 1;
   final kdvsiz = isler.where((r) => r['kdv'] != '1').length; // KDV eklenebilecek işler
-  final tutarC = TextEditingController(text: tek ? f2(kalanlar.first) : '');
+  final tutarC = TextEditingController(text: tek ? BinlikFmt.goster(f2(kalanlar.first)) : '');
   final oranC = TextEditingController(text: S.ayar['kdv_oran'] ?? '20');
   var kdvEkle = false;
   // Her iş için (fatura matrahı, eklenecek KDV)
@@ -8344,7 +8386,7 @@ Future<void> faturaKes(BuildContext c, List<R> isler) async {
     return [
       for (var i = 0; i < isler.length; i++)
         () {
-          var t = tek ? toD(tutarC.text) : kalanlar[i];
+          var t = tek ? toD(BinlikFmt.duz(tutarC.text)) : kalanlar[i];
           if (t > kalanlar[i]) t = kalanlar[i];
           if (t < 0) t = 0.0;
           final k = kdvEkle && isler[i]['kdv'] != '1' ? (t * oran).roundToDouble() / 100 : 0.0;
@@ -8369,6 +8411,7 @@ Future<void> faturaKes(BuildContext c, List<R> isler) async {
                       padding: const EdgeInsets.only(top: 10),
                       child: TextField(
                           controller: tutarC,
+                          inputFormatters: [BinlikFmt()],
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
                           onChanged: (_) => yenile(() {}),
                           decoration: InputDecoration(labelText: 'Fatura tutarı (₺)', helperText: 'Faturasız kalan: ${tl(kalanlar.first)}', border: const OutlineInputBorder())),
@@ -8783,4 +8826,176 @@ String gununSozu() {
   final n = DateTime.now();
   final gun = DateTime.utc(n.year, n.month, n.day).difference(DateTime.utc(2026)).inDays;
   return _sozler[gun % _sozler.length];
+}
+
+// ============================ BİNLİK AYIRMA ============================
+// Ekranda 125.000,5 görünür; kayda 125000.5 olarak yazılır
+class BinlikFmt extends TextInputFormatter {
+  static String _bicim(String s) {
+    final p = s.split(',');
+    final tam = p[0].replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (x) => '.');
+    return p.length > 1 ? '$tam,${p.sublist(1).join()}' : tam;
+  }
+
+  static String goster(String v) {
+    final s = v.trim().replaceAll(',', '.');
+    if (s.isEmpty || double.tryParse(s) == null) return v;
+    return _bicim(s.replaceAll('.', ','));
+  }
+
+  static String duz(String v) => v.replaceAll('.', '').replaceAll(',', '.');
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue eski, TextEditingValue yeni) {
+    var t = yeni.text;
+    var imlec = yeni.selection.end < 0 ? t.length : yeni.selection.end;
+    final fark = t.length - eski.text.length;
+    if (fark == 1 && imlec > 0 && t[imlec - 1] == '.') {
+      t = t.replaceRange(imlec - 1, imlec, ','); // nokta tuşu ondalık sayılır
+    } else if (fark > 1 && RegExp(r'^\d+\.\d{1,2}$').hasMatch(t)) {
+      t = t.replaceAll('.', ','); // yapıştırılan 12.5
+    } else if (fark == -1 && imlec > 0 && imlec < eski.text.length && eski.text[imlec] == '.') {
+      t = t.replaceRange(imlec - 1, imlec, ''); // ayraç silinirse önündeki rakam da silinir
+      imlec--;
+    }
+    String sade(String s) => s.replaceAll(RegExp(r'[^0-9,]'), '');
+    final out = _bicim(sade(t));
+    final once = sade(t.substring(0, imlec)).length;
+    var yer = 0;
+    for (var say = 0; yer < out.length && say < once; yer++) {
+      if (out[yer] != '.') say++;
+    }
+    return TextEditingValue(text: out, selection: TextSelection.collapsed(offset: yer));
+  }
+}
+
+// ============================ İŞ KAYDI BASILI TUTMA MENÜSÜ ============================
+void isMenusu(BuildContext c, R r) {
+  final b = borc(r), a = toD(r['alinan']);
+  final musteriKalan = S.cust[norm(r['musteri'] ?? '')]?.kalan ?? 0;
+  final kalan = (b - a) < musteriKalan ? b - a : musteriKalan;
+  showModalBottomSheet(
+      context: c,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (x) {
+        Widget sec(IconData ic, String ad, VoidCallback f, [Color? renk]) => ListTile(
+              leading: Icon(ic, color: renk),
+              title: Text(ad),
+              onTap: () {
+                Navigator.pop(x);
+                f();
+              },
+            );
+        return SafeArea(
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (b > 0) ...[
+                sec(Icons.edit_outlined, 'Düzenle', () => editRec(c, S.isler, 'iş', isFl(), rec: r)),
+                sec(Icons.copy_all_outlined, 'Kopyala (yeni iş)', () => editRec(c, S.isler, 'iş', isFl(), defaults: {for (final e in r.entries) if (!{'id', 'alinan', 'tarih', 'aciklama', 'fatura', 'fatura_tutar', 'fatura_no', 'fatura_yok', 'fatura_kdv'}.contains(e.key)) e.key: e.value})),
+                if (kalan > 0.5) sec(Icons.payments, 'Tahsil et (${tl(kalan)})', () => editRec(c, S.isler, 'tahsilat', tahsilatFl(), defaults: {'musteri': r['musteri'] ?? '', 'alinan': f2(kalan), 'aciklama': 'Tahsilat'})),
+                if (r['fatura_yok'] != '1' && b - faturaKesilen(r) > 0.5) sec(Icons.description_outlined, 'Fatura kes', () => faturaEkle(c, r)),
+              ] else if (indirimTutar(r) > 0)
+                sec(Icons.edit_outlined, 'Düzenle', () => editRec(c, S.isler, 'indirim', indirimFl, rec: r))
+              else
+                sec(Icons.receipt_long, 'Tahsilat seçenekleri', () => tahsilatMenu(c, r)),
+              sec(Icons.delete_outline, 'Sil', () {
+                final i = S.isler.indexOf(r);
+                if (i < 0) return;
+                final msgr = ScaffoldMessenger.of(c);
+                S.isler.removeAt(i);
+                S.commit();
+                msgr.showSnackBar(SnackBar(
+                    content: const Text('Kayıt silindi (30 gün çöp kutusunda)'),
+                    duration: const Duration(seconds: 6),
+                    action: SnackBarAction(
+                        label: 'GERİ AL',
+                        onPressed: () {
+                          S.isler.insert(i > S.isler.length ? S.isler.length : i, r);
+                          S.commit();
+                        })));
+              }, red),
+            ]),
+          ),
+        );
+      });
+}
+
+// ============================ ÖZET DÜZENİ ============================
+const ozetAdlari = {
+  'kartlar': 'Toplam kartları', 'tahsilat': 'Tahsilat pastası', 'gider': 'Gider pastası', 'mazot': 'Mazot kutusu', 'kdv': 'KDV kutusu',
+  'karlilik': 'Kârlılık analizi', 'teklif': 'Fiyat teklifi', 'raporlar': 'Raporlar', 'aylik': 'Aylık iş ve gider grafiği',
+  'aylikTahsilat': 'Aylık tahsilat', 'kdvAylik': 'Aylık KDV', 'yaslandirma': 'Alacak yaşlandırma', 'borclu': 'En çok borçlu 5 müşteri',
+  'top5': 'En büyük 5 müşteri', 'makina': 'Makina analizi'
+};
+
+// Kayıtlı sıra: (bölüm, görünür mü). Gizli bölümün adı "-" ile saklanır
+List<(String, bool)> ozetDuzeni() {
+  final out = <(String, bool)>[];
+  final gorulen = <String>{};
+  for (var p in (S.ayar['ozet'] ?? '').split(',')) {
+    final acik = !p.startsWith('-');
+    if (!acik) p = p.substring(1);
+    if (ozetAdlari.containsKey(p) && gorulen.add(p)) out.add((p, acik));
+  }
+  for (final k in ozetAdlari.keys) {
+    if (!gorulen.contains(k)) out.add((k, true));
+  }
+  return out;
+}
+
+List<Widget> ozetSirala(Map<String, List<Widget>> bolumler) => [
+      for (final (k, acik) in ozetDuzeni())
+        if (acik) ...?bolumler[k]
+    ];
+
+class OzetDuzenPage extends StatelessWidget {
+  const OzetDuzenPage({super.key});
+
+  void _kaydet(List<(String, bool)> l) {
+    S.ayar['ozet'] = l.map((e) => e.$2 ? e.$1 : '-${e.$1}').join(',');
+    S.commit();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: S,
+      builder: (c, _) {
+        final l = ozetDuzeni();
+        void tasi(int i, int yon) {
+          final x = l.removeAt(i);
+          l.insert(i + yon, x);
+          _kaydet(l);
+        }
+
+        return Scaffold(
+          appBar: AppBar(title: const Text('Özet ekranını düzenle'), actions: [
+            TextButton(
+                onPressed: () {
+                  S.ayar.remove('ozet');
+                  S.commit();
+                },
+                child: const Text('Sıfırla', style: TextStyle(color: Colors.white))),
+          ]),
+          body: ListView(padding: const EdgeInsets.all(12), children: [
+            for (var i = 0; i < l.length; i++)
+              Box(
+                pad: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                bottom: 6,
+                child: Row(children: [
+                  Switch(
+                      value: l[i].$2,
+                      onChanged: (v) {
+                        l[i] = (l[i].$1, v);
+                        _kaydet(l);
+                      }),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(ozetAdlari[l[i].$1]!, style: TextStyle(fontWeight: FontWeight.w600, color: l[i].$2 ? null : grey))),
+                  IconButton(icon: const Icon(Icons.arrow_upward), tooltip: 'Yukarı', onPressed: i == 0 ? null : () => tasi(i, -1)),
+                  IconButton(icon: const Icon(Icons.arrow_downward), tooltip: 'Aşağı', onPressed: i == l.length - 1 ? null : () => tasi(i, 1)),
+                ]),
+              ),
+          ]),
+        );
+      });
 }
