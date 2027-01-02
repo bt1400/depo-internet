@@ -1369,7 +1369,7 @@ Widget brandBand(BuildContext c, double kalan, String donem) {
       decoration: BoxDecoration(
         gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [const Color(0xFF0C0C0E), Color.lerp(Colors.black, amber, 0.15)!, Color.lerp(Colors.black, amber, 0.62)!]),
         borderRadius: BorderRadius.circular(20),
-        boxShadow: [BoxShadow(color: amber.withAlpha(60), blurRadius: 18, offset: const Offset(0, 6))],
+        boxShadow: neonAcik ? neonGlow(c, amber) : [BoxShadow(color: amber.withAlpha(60), blurRadius: 18, offset: const Offset(0, 6))],
       ),
       child: LayoutBuilder(builder: (lc, cons) {
         final genis = cons.maxWidth >= 560;
@@ -1628,10 +1628,10 @@ class _HomeState extends State<Home> {
     return InkWell(
       onTap: () => sira == -1 ? _diger(c) : setState(() => i = sira),
       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Badge(isLabelVisible: cnt > 0, label: Text('$cnt'), child: Icon(on ? it[2] as IconData : it[1] as IconData, color: on ? inkNavy : grey)),
+        Badge(isLabelVisible: cnt > 0, label: Text('$cnt'), child: Icon(on ? it[2] as IconData : it[1] as IconData, color: on ? inkNavy : grey, shadows: on && neonAcik ? [Shadow(color: amber, blurRadius: 14)] : null)),
         const SizedBox(height: 3),
         Text(it[3] as String, maxLines: 1, style: TextStyle(fontSize: 11, fontWeight: on ? FontWeight.w700 : FontWeight.w500, color: on ? inkNavy : grey)),
-        Container(margin: const EdgeInsets.only(top: 3), height: 3, width: on ? 22 : 0, decoration: BoxDecoration(color: amber, borderRadius: BorderRadius.circular(2))),
+        Container(margin: const EdgeInsets.only(top: 3), height: 3, width: on ? 22 : 0, decoration: BoxDecoration(color: amber, borderRadius: BorderRadius.circular(2), boxShadow: on ? neonGlow(c, amber) : null)),
       ]),
     );
   }
@@ -1677,7 +1677,8 @@ class Box extends StatelessWidget {
   final Color? color, border;
   final EdgeInsets pad;
   final double bottom;
-  const Box({super.key, required this.child, this.onTap, this.onLongPress, this.color, this.border, this.pad = const EdgeInsets.all(14), this.bottom = 10});
+  final Color? neon;
+  const Box({super.key, required this.child, this.neon, this.onTap, this.onLongPress, this.color, this.border, this.pad = const EdgeInsets.all(14), this.bottom = 10});
   @override
   Widget build(BuildContext context) {
     final d = isDark(context);
@@ -1687,8 +1688,11 @@ class Box extends StatelessWidget {
       dy: 12,
       child: Padding(
         padding: EdgeInsets.only(bottom: bottom),
-        child: Material(
-          color: fill,
+        child: DecoratedBox(
+         decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), boxShadow: neon == null ? null : neonGlow(context, neon!)),
+         child: Material(
+          // saydam dolgu ışığı kutunun içine geçirmesin
+          color: neon == null || !neonAcik ? fill : Color.alphaBlend(fill, d ? cardDark : Colors.white),
           elevation: d ? 0 : 1.5,
           shadowColor: Colors.black45,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: border ?? (d ? lineDark : line), width: border == null ? 1 : 1.6)),
@@ -1708,6 +1712,7 @@ class Box extends StatelessWidget {
                 ),
             ]),
           ),
+        ),
         ),
       ),
     );
@@ -1768,12 +1773,14 @@ class StatCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final ozel = KartRengi.of(context); // kullanıcının bu kutu için seçtiği renk
     final color = ozel ?? this.color;
+    final isik = ozel ?? (this.color == null || this.color == grey ? amber : this.color!);
     return Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
+            boxShadow: neonGlow(context, isik),
             color: ozel == null ? cardC(context) : Color.alphaBlend(ozel.withValues(alpha: 0.14), cardC(context)),
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: ozel ?? lineC(context))),
+            border: Border.all(color: neonAcik ? isik : ozel ?? lineC(context), width: neonAcik ? 1.4 : 1)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
           Row(children: [
             if (icon != null) Icon(icon, size: 15, color: color ?? grey),
@@ -1786,6 +1793,19 @@ class StatCard extends StatelessWidget {
         ]),
       );
   }
+}
+
+// ---- Neon ışık (Ayarlar'dan kapatılabilir) ----
+bool get neonAcik => S.ayar['neon'] != '0';
+
+// Koyu temada daha belirgin, açık temada hafif
+List<BoxShadow> neonGlow(BuildContext c, Color renk) {
+  if (!neonAcik) return const [];
+  final d = isDark(c);
+  return [
+    BoxShadow(color: renk.withValues(alpha: d ? 0.55 : 0.38), blurRadius: 9, spreadRadius: 0.5),
+    BoxShadow(color: renk.withValues(alpha: d ? 0.25 : 0.16), blurRadius: 22, spreadRadius: 1),
+  ];
 }
 
 Widget two(String a, String b, {Color? ac, Color? bc}) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -4168,6 +4188,7 @@ class OzetTab extends StatelessWidget {
             GridView(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
+              clipBehavior: Clip.none,
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: (MediaQuery.of(c).size.width ~/ 320).clamp(2, 6), mainAxisSpacing: 10, crossAxisSpacing: 10, mainAxisExtent: 118 * yaziK),
               children: kartSirala({
                 'isToplam': StatCard('Toplam iş (borç)', tl(borcT), icon: Icons.work_outline, trend: chg(borcT, pBorc), trendLabel: trLbl),
@@ -4732,6 +4753,17 @@ class _AyarState extends State<AyarPage> {
           value: S.ayar['mazot_uyari'] != '0',
           onChanged: (v) {
             S.ayar['mazot_uyari'] = v ? '1' : '0';
+            S.commit();
+            setState(() {});
+          },
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Neon ışık'),
+          subtitle: const Text('Özet kutuları, uyarılar, üst bant ve alt menüde parlama', style: TextStyle(fontSize: 12)),
+          value: neonAcik,
+          onChanged: (v) {
+            S.ayar['neon'] = v ? '1' : '0';
             S.commit();
             setState(() {});
           },
@@ -7597,6 +7629,7 @@ Future<void> yedekAl(BuildContext c) async {
 }
 
 Widget _ban(IconData ic, Color col, String t, VoidCallback onTap) => Box(
+      neon: col,
       color: col.withAlpha(22),
       border: col,
       onTap: onTap,
