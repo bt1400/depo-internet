@@ -4134,6 +4134,7 @@ class OzetTab extends StatelessWidget {
                 'net': StatCard('Net kâr (iş – iş gideri)', tl(net), color: signC(net), icon: Icons.trending_up, trend: chg(net, pNet), trendLabel: trLbl),
                 'kasa': StatCard('Kasa (alınan – tüm gider)', tl(kasa), color: signC(kasa), icon: Icons.account_balance_wallet_outlined),
                 'giderTop': StatCard('Toplam gider (iş + iş harici)', tl(giderTop), color: red, icon: Icons.summarize_outlined),
+                'devir': GestureDetector(onTap: () => devirGoster(c), child: StatCard('${devirYili - 1} ve öncesinden devir', tl(devirler().fold<double>(0.0, (a, e) => a + e.value)), color: red, icon: Icons.history_toggle_off)),
                 'depo': StatCard('Depoda mazot (şu an)', '${f2(S.depo)} L', icon: Icons.local_gas_station),
               }),
             ),
@@ -8998,7 +8999,7 @@ const ozetAdlari = {
 
 const kartAdlari = {
   'isToplam': 'Toplam iş (borç)', 'alinan': 'Alınan', 'donemKalan': 'Müşterilerde kalan', 'alacak': 'Toplam alacak (tüm zamanlar)',
-  'isGider': 'İş giderleri', 'harici': 'İş harici giderler', 'net': 'Net kâr', 'kasa': 'Kasa', 'giderTop': 'Toplam gider', 'depo': 'Depoda mazot'
+  'isGider': 'İş giderleri', 'harici': 'İş harici giderler', 'net': 'Net kâr', 'kasa': 'Kasa', 'giderTop': 'Toplam gider', 'depo': 'Depoda mazot', 'devir': 'Geçen yıllardan devir'
 };
 
 // Kayıtlı sıra: (ad, görünür mü). Gizli olanın adı "-" ile saklanır
@@ -9639,6 +9640,54 @@ class PersonelSiraPage extends StatelessWidget {
                   ]),
                 ),
             ]),
+          ));
+}
+
+// ============================ GEÇEN YILLARDAN DEVİR ============================
+// Seçili yıl ("Tüm yıllar"da içinde bulunulan yıl) öncesinden kalan alacaklar
+int get devirYili => ayF.yil == 0 ? DateTime.now().year : ayF.yil;
+
+// Müşteri bazında: eski yılların borcundan, sonradan yapılan fazla ödemeler (tahsilatlar ve indirimler) düşülür
+List<MapEntry<String, double>> devirler() {
+  final y = devirYili;
+  final eski = <String, double>{}, odenen = <String, double>{}, ad = <String, String>{};
+  for (final r in S.isler) {
+    final m = (r['musteri'] ?? '').trim();
+    final k = norm(m);
+    ad.putIfAbsent(k, () => m.isEmpty ? 'Belirsiz' : m);
+    final fark = borc(r) - toD(r['alinan']);
+    if (yr(r) < y) {
+      eski[k] = (eski[k] ?? 0) + fark;
+    } else if (fark < 0) {
+      odenen[k] = (odenen[k] ?? 0) - fark;
+    }
+  }
+  return [
+    for (final e in eski.entries)
+      if (e.value - (odenen[e.key] ?? 0) > 0.5) MapEntry(ad[e.key]!, e.value - (odenen[e.key] ?? 0))
+  ]..sort((a, b) => b.value.compareTo(a.value));
+}
+
+void devirGoster(BuildContext c) {
+  final l = devirler();
+  showDialog<void>(
+      context: c,
+      builder: (x) => AlertDialog(
+            title: Text('${devirYili - 1} ve öncesinden devir'),
+            content: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (l.isEmpty) const Text('Devreden alacak yok.'),
+                for (final e in l)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(children: [
+                      Expanded(child: Text(e.key)),
+                      Text(tl(e.value), style: const TextStyle(fontWeight: FontWeight.w700)),
+                    ]),
+                  ),
+              ]),
+            ),
+            actions: [TextButton(onPressed: () => Navigator.pop(x), child: const Text('Kapat'))],
           ));
 }
 
