@@ -251,6 +251,43 @@ class Store extends ChangeNotifier {
     }
   }
 
+  // İndirimler müşterinin işlerine dağıtılır (iş kimliği -> indirim payı):
+  // indirim tarihindeki en yeni işten geriye doğru, artarsa sonraki işlere
+  Map<String, double>? _ip;
+  Map<String, double> get indirimPay {
+    if (_ip != null) return _ip!;
+    final isl = <String, List<R>>{}, ind = <String, List<R>>{};
+    for (final r in isler) {
+      final k = norm(r['musteri'] ?? '');
+      if (borcNet(r) > 0) (isl[k] ??= []).add(r);
+      if (indirimTutar(r) > 0) (ind[k] ??= []).add(r);
+    }
+    final out = <String, double>{};
+    ind.forEach((k, l) {
+      final jobs = (isl[k] ?? <R>[])..sort(cmpDate);
+      for (final d in l..sort(cmpDate)) {
+        var kalan = indirimTutar(d);
+        final sira = [...jobs.where((j) => cmpDate(j, d) <= 0).toList().reversed, ...jobs.where((j) => cmpDate(j, d) > 0)];
+        for (final j in sira) {
+          if (kalan <= 0.004) break;
+          final id = j['id'] ?? '';
+          final bos = borcNet(j) - (out[id] ?? 0);
+          if (bos <= 0) continue;
+          final pay = kalan < bos ? kalan : bos;
+          out[id] = (out[id] ?? 0) + pay;
+          kalan -= pay;
+        }
+      }
+    });
+    return _ip = out;
+  }
+
+  // İşin geliri: KDV hariç, indirim payı düşülmüş
+  double isGelir(R r) => borcNet(r) - (indirimPay[r['id'] ?? ''] ?? 0);
+
+  // Makina geliri: eklenen KDV dahil, indirim payı düşülmüş
+  double makinaGelir(R r) => isGelir(r) + kdvTutar(r);
+
   // Her işin gerçek kazancı: iş tutarı - yakıt payı - bakım payı - genel gider payı
   Map<String, JobProfit> get profit {
     if (_pf != null) return _pf!;
@@ -300,7 +337,7 @@ class Store extends ChangeNotifier {
       final b = borcNet(r);
       final sh = (mm[k] ?? 0) > 0 ? b / mm[k]! : 0.0;
       final gs = (mo[ay] ?? 0) > 0 ? b / mo[ay]! : 0.0;
-      out[r['id'] ?? ''] = JobProfit(b, (fuel[k] ?? 0) * sh, (bak[k] ?? 0) * sh, (gen[ay] ?? 0) * gs);
+      out[r['id'] ?? ''] = JobProfit(makinaGelir(r), (fuel[k] ?? 0) * sh, (bak[k] ?? 0) * sh, (gen[ay] ?? 0) * gs);
     }
     return _pf = out;
   }
@@ -375,6 +412,7 @@ class Store extends ChangeNotifier {
     cop = lr('cop');
     gecmis = lr('gecmis');
     notlar = lr('notlar');
+    _ip = null;
     // kaldırılan çek/senet kayıtlarının çöp kutusu ve geçmiş izleri
     cop.removeWhere((c) => c['liste'] == 'cek');
     gecmis.removeWhere((g) => g['liste'] == 'cek');
@@ -499,6 +537,7 @@ class Store extends ChangeNotifier {
     _hc = null;
     _top = null;
     _pf = null;
+    _ip = null;
     _avgYc = null;
     notifyListeners();
     planlaBildirim();
@@ -944,7 +983,7 @@ class Store extends ChangeNotifier {
         } else {
           s.trips += qty(q);
         }
-        s.gelir += borc(r);
+        s.gelir += makinaGelir(r);
       }
       final mine = ms.where((r) => r['tur'] != 'giren' && norm(r['makina'] ?? '') == k);
       s.litre = sum(mine, (r) => toD(r['litre']));
@@ -1476,10 +1515,17 @@ class _HomeState extends State<Home> {
     goTab = (v) => setState(() => i = v);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       pazarTatiliIsle();
-      final due = S.bakimDurum.where((b) => b.durum == 'gec').toList();
-      final gec = uyariAcik('acilis_alacak') ? S.gecAlacak : <CStat>[], bl = S.belgeUyari, sg = uyariAcik('soz') ? S.sozGelen : <CStat>[];
-      final puanYok = uyariAcik('puantaj') && dunPuantajEksik(), girisYok = uyariAcik('giris') && dunGirisEksik();
+      // Günde bir kez seçiliyse, bugün gösterildiyse tekrar açılmaz
+      final gundeBir = S.ayar['acilis_gunde_bir'] != '0';
+      if (gundeBir && S.ayar['acilis_son'] == todayIso()) return;
+      final due = acilisAcik('bakim') ? S.bakimDurum.where((b) => b.durum == 'gec').toList() : <BStat>[];
+      final gec = acilisAcik('alacak') ? S.gecAlacak : <CStat>[], bl = acilisAcik('belge') ? S.belgeUyari : <R>[], sg = acilisAcik('soz') ? S.sozGelen : <CStat>[];
+      final puanYok = acilisAcik('puantaj') && dunPuantajEksik(), girisYok = acilisAcik('giris') && dunGirisEksik();
       if ((due.isNotEmpty || gec.isNotEmpty || bl.isNotEmpty || sg.isNotEmpty || puanYok || girisYok) && mounted) {
+        if (gundeBir) {
+          S.ayar['acilis_son'] = todayIso();
+          S.commit();
+        }
         Widget h(String t) => Padding(padding: const EdgeInsets.only(top: 10, bottom: 2), child: Text(t, style: const TextStyle(fontWeight: FontWeight.w700)));
         showDialog(
             context: context,
@@ -2708,8 +2754,8 @@ Rep repMakina(int m, [String? name]) {
     final fuel = S.byMonth(S.mazot, m).where((r) => r['tur'] != 'giren' && norm(r['makina'] ?? '') == k).toList()..sort(cmpDate);
     return Rep(
       'Makina - $name',
-      ['Tarih', 'Müşteri', 'Miktar', 'Birim ücret', 'Borç'],
-      [for (final r in jobs) [dshow(r['tarih']), r['musteri'] ?? '', r['miktar'] ?? '', toD(r['ucret']), borc(r)]],
+      ['Tarih', 'Müşteri', 'Miktar', 'Birim ücret', 'Gelir'],
+      [for (final r in jobs) [dshow(r['tarih']), r['musteri'] ?? '', r['miktar'] ?? '', toD(r['ucret']), S.makinaGelir(r)]],
       sub: 'Dönem: ${aylar[m]} · Çalışma: ${st.active ? st.calisma : '-'} · Yakıt: ${f2(st.litre)} L · Gelir: ${tl(st.gelir, 'TL')} · Kâr: ${tl(st.kar, 'TL')}',
       foot: ['TOPLAM', '', '', '', st.gelir],
       money: {3, 4},
@@ -4011,7 +4057,7 @@ class OzetTab extends StatelessWidget {
         final pInfo = S.avgPricePeriod(ayF.yil, m);
         final ortFiyat = pInfo.price;
         final kdvT = sum(js, kdvTutar);
-        final net = borcT - kdvT - gider, kasa = alinan - giderTop;
+        final net = borcT - gider, kasa = alinan - giderTop;
         final ms = S.makinaStat(m).where((s) => s.active).toList();
         // Seçili yıl/ay içindeki işlerden müşteri bazında kalan borç
         final borcMap = <String, CStat>{};
@@ -4042,7 +4088,7 @@ class OzetTab extends StatelessWidget {
         final pg = py == null ? <R>[] : donemListe(S.giderler, py, pm!).where((r) => !S.isHarici(r)).toList();
         final hasPrev = pj.isNotEmpty || pg.isNotEmpty;
         final pBorc = sum(pj, borc), pAl = sum(pj, (r) => toD(r['alinan'])), pGid = sum(pg, (r) => toD(r['tutar']));
-        final pNet = pBorc - sum(pj, kdvTutar) - pGid;
+        final pNet = pBorc - pGid;
         double? chg(double now, double before) => (!hasPrev || before.abs() < 1) ? null : (now - before) / before.abs() * 100;
         final trLbl = m == 0 ? 'geçen yıla göre' : 'önceki aya göre';
         final kalemMap = <String, double>{};
@@ -4155,7 +4201,7 @@ class OzetTab extends StatelessWidget {
                 child: Row(children: [
                   const Icon(Icons.percent, color: orange),
                   const SizedBox(width: 10),
-                  const Expanded(child: Text('Hesaplanan KDV (iş tutarına dahil, net kârdan düşülür)', style: TextStyle(fontWeight: FontWeight.w600))),
+                  const Expanded(child: Text('Hesaplanan KDV (iş tutarına ve net kâra dahil)', style: TextStyle(fontWeight: FontWeight.w600))),
                   Text(tl(kdvT), style: const TextStyle(fontWeight: FontWeight.w800)),
                 ]),
               ),
@@ -4303,7 +4349,7 @@ class OzetTab extends StatelessWidget {
             ),
             const Padding(
               padding: EdgeInsets.all(8),
-              child: Text('L/birim: litre ÷ (saat veya sefer). Mazot ₺ = litre × fiyatı girilmiş alımların ortalama litre fiyatı.', style: TextStyle(color: grey, fontSize: 12)),
+              child: Text('Gelire eklenen KDV dahildir, indirimler düşülmüştür. L/birim: litre ÷ (saat veya sefer). Mazot ₺ = litre × fiyatı girilmiş alımların ortalama litre fiyatı.', style: TextStyle(color: grey, fontSize: 12)),
             ),
               ],
             }),
@@ -5382,7 +5428,7 @@ Widget profitBox(JobProfit? p) {
       row('NET KAZANÇ', p.net, bold: true, col: signC(p.net)),
       Align(alignment: Alignment.centerRight, child: Pill('Kâr marjı %${p.marj.toStringAsFixed(1)}', signC(p.net) == Colors.black87 ? grey : signC(p.net))),
       const SizedBox(height: 6),
-      const Text('Yakıt ve bakım payı, o makinanın o aydaki giderinin iş tutarına göre dağıtılmasıyla; genel gider payı, o ayki (mazot ödemesi hariç) giderlerin dağıtılmasıyla hesaplanır.', style: TextStyle(fontSize: 11.5, color: grey)),
+      const Text('İş tutarına eklenen KDV dahildir, indirimler düşülmüştür. Yakıt ve bakım payı, o makinanın o aydaki giderinin iş tutarına göre dağıtılmasıyla; genel gider payı, o ayki (mazot ödemesi hariç) giderlerin dağıtılmasıyla hesaplanır.', style: TextStyle(fontSize: 11.5, color: grey)),
     ]),
   );
 }
@@ -7879,9 +7925,9 @@ Rep repTahsilatAylik() {
 Map<String, double> _met(int m) {
   final js = S.byMonth(S.isler, m);
   final gAll = S.byMonth(S.giderler, m);
-  final is_ = sum(js, borc), al = sum(js, (r) => toD(r['alinan'])), kdv = sum(js, kdvTutar);
+  final is_ = sum(js, borc), al = sum(js, (r) => toD(r['alinan']));
   final gT = sum(gAll, (r) => toD(r['tutar'])), gH = sum(gAll.where(S.isHarici), (r) => toD(r['tutar'])), g = gT - gH;
-  return {'İş tutarı': is_, 'Alınan': al, 'İş giderleri': g, 'İş harici giderler': gH, 'Net kâr (iş – KDV – iş gideri)': is_ - kdv - g, 'Kasa (alınan – tüm gider)': al - gT};
+  return {'İş tutarı': is_, 'Alınan': al, 'İş giderleri': g, 'İş harici giderler': gH, 'Net kâr (iş – iş gideri)': is_ - g, 'Kasa (alınan – tüm gider)': al - gT};
 }
 
 Rep repAylik(int m) {
@@ -9119,7 +9165,7 @@ Future<List<int>> sunumPdf(String donem) async {
   final isGiderleri = giderler.where((r) => !S.isHarici(r)).toList();
   final toplamIs = sum(isler, borc), alinan = sum(isler, (r) => toD(r['alinan']));
   final gider = sum(giderler, (r) => toD(r['tutar'])), isGider = sum(isGiderleri, (r) => toD(r['tutar']));
-  final net = toplamIs - sum(isler, kdvTutar) - isGider;
+  final net = toplamIs - isGider;
 
   // Ada göre toplama
   List<MapEntry<String, double>> grupla(Iterable<R> l, String alan, double Function(R) f) {
@@ -9199,7 +9245,7 @@ Future<List<int>> sunumPdf(String donem) async {
             cellAlignments: {1: pw.Alignment.centerRight, 2: pw.Alignment.centerRight}));
   }
   slayt('En çok iş yapılan müşteriler', cubuklar(grupla(isler, 'musteri', borc)));
-  slayt('Makine gelirleri (KDV hariç)', cubuklar(grupla(isler, 'makina', borcNet)));
+  slayt('Makine gelirleri (KDV dahil)', cubuklar(grupla(isler, 'makina', S.makinaGelir)));
   slayt('Gider kalemleri', cubuklar(grupla(giderler, 'kalem', (r) => toD(r['tutar']))));
   return doc.save();
 }
@@ -9383,6 +9429,14 @@ void pazarTatiliIsle() {
 
 bool uyariAcik(String ad) => S.ayar['uy_$ad'] != '0';
 
+const acilisAdlari = <String, String>{
+  'alacak': 'Geciken alacaklar', 'soz': 'Ödeme sözü', 'bakim': 'Bakımı gelen araçlar', 'belge': 'Makina belgeleri',
+  'puantaj': 'Dünün puantajı girilmedi', 'giris': 'Dün iş veya gider girilmedi',
+};
+
+// Açılış penceresi ayarı. Ödeme sözü, puantaj ve giriş için hiç dokunulmadıysa Özet uyarısı ayarı geçerlidir
+bool acilisAcik(String ad) => (S.ayar['uy_acilis_$ad'] ?? (const ['soz', 'puantaj', 'giris'].contains(ad) ? S.ayar['uy_$ad'] : null)) != '0';
+
 int get sunumGunu => (int.tryParse(S.ayar['sunum_gun'] ?? '') ?? 3).clamp(1, 28);
 
 const anaRenkler = <int, String>{
@@ -9473,10 +9527,11 @@ List<Widget> ekAyarlar(VoidCallback yenile) {
     SwitchListTile(
         contentPadding: EdgeInsets.zero,
         dense: true,
-        title: const Text('Geciken alacakları göster'),
-        subtitle: const Text('Kapalıysa uygulama açılırken geciken alacak uyarısı çıkmaz'),
-        value: uyariAcik('acilis_alacak'),
-        onChanged: (v) => kaydet('uy_acilis_alacak', v ? '1' : '0')),
+        title: const Text('Günde yalnızca bir kez göster'),
+        value: S.ayar['acilis_gunde_bir'] != '0',
+        onChanged: (v) => kaydet('acilis_gunde_bir', v ? '1' : '0')),
+    for (final e in acilisAdlari.entries)
+      SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, title: Text(e.value), value: acilisAcik(e.key), onChanged: (v) => kaydet('uy_acilis_${e.key}', v ? '1' : '0')),
     baslik('Özet ekranındaki uyarılar'),
     for (final e in uyariAdlari.entries)
       SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, title: Text(e.value), value: uyariAcik(e.key), onChanged: (v) => kaydet('uy_${e.key}', v ? '1' : '0')),
