@@ -1765,9 +1765,15 @@ class StatCard extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) {
+    final ozel = KartRengi.of(context); // kullanıcının bu kutu için seçtiği renk
+    final color = ozel ?? this.color;
+    return Container(
         padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: cardC(context), borderRadius: BorderRadius.circular(16), border: Border.all(color: lineC(context))),
+        decoration: BoxDecoration(
+            color: ozel == null ? cardC(context) : Color.alphaBlend(ozel.withValues(alpha: 0.14), cardC(context)),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: ozel ?? lineC(context))),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
           Row(children: [
             if (icon != null) Icon(icon, size: 15, color: color ?? grey),
@@ -1779,6 +1785,7 @@ class StatCard extends StatelessWidget {
           if (trend != null) Padding(padding: const EdgeInsets.only(top: 3), child: _trend()),
         ]),
       );
+  }
 }
 
 Widget two(String a, String b, {Color? ac, Color? bc}) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -8944,8 +8951,70 @@ List<Widget> ozetSirala(Map<String, List<Widget>> bolumler) => [
 
 List<Widget> kartSirala(Map<String, Widget> kartlar) => [
       for (final (k, acik) in ozetDuzeni('ozetKart', kartAdlari))
-        if (acik && kartlar[k] != null) kartlar[k]!
+        if (acik && kartlar[k] != null) KartRengi(kartRenkleri()[k], child: kartlar[k]!)
     ];
+
+// ---- Kutu renkleri ----
+class KartRengi extends InheritedWidget {
+  final Color? renk;
+  const KartRengi(this.renk, {super.key, required super.child});
+  static Color? of(BuildContext c) => c.dependOnInheritedWidgetOfExactType<KartRengi>()?.renk;
+  @override
+  bool updateShouldNotify(KartRengi old) => old.renk != renk;
+}
+
+const kutuRenkleri = <int, String>{
+  0xFF2563EB: 'Mavi', 0xFF0891B2: 'Turkuaz', 0xFF0F766E: 'Petrol', 0xFF16A34A: 'Yeşil',
+  0xFF65A30D: 'Fıstık', 0xFFCA8A04: 'Sarı', 0xFFF08A1C: 'Turuncu', 0xFFDC2626: 'Kırmızı',
+  0xFFDB2777: 'Pembe', 0xFF7C3AED: 'Mor', 0xFF92400E: 'Kahve', 0xFF64748B: 'Gri',
+};
+
+// "kutu:renk" çiftleri virgülle saklanır
+Map<String, Color> kartRenkleri() => {
+      for (final p in (S.ayar['kart_renk'] ?? '').split(','))
+        if (p.split(':').length == 2 && int.tryParse(p.split(':')[1]) != null) p.split(':')[0]: Color(int.parse(p.split(':')[1]))
+    };
+
+void kartRengiSec(BuildContext c, String kart) {
+  void kaydet(int? kod) {
+    final m = {
+      for (final p in (S.ayar['kart_renk'] ?? '').split(','))
+        if (p.contains(':')) p.split(':')[0]: p.split(':')[1]
+    };
+    if (kod == null) {
+      m.remove(kart);
+    } else {
+      m[kart] = '$kod';
+    }
+    S.ayar['kart_renk'] = m.entries.map((e) => '${e.key}:${e.value}').join(',');
+    S.commit();
+  }
+
+  showDialog<void>(
+      context: c,
+      builder: (x) => AlertDialog(
+            title: Text('${kartAdlari[kart]} rengi'),
+            content: Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final e in kutuRenkleri.entries)
+                ActionChip(
+                    avatar: CircleAvatar(backgroundColor: Color(e.key)),
+                    label: Text(e.value),
+                    onPressed: () {
+                      kaydet(e.key);
+                      Navigator.pop(x);
+                    }),
+            ]),
+            actions: [
+              TextButton(
+                  onPressed: () {
+                    kaydet(null);
+                    Navigator.pop(x);
+                  },
+                  child: const Text('Varsayılan')),
+              TextButton(onPressed: () => Navigator.pop(x), child: const Text('Kapat')),
+            ],
+          ));
+}
 
 class OzetDuzenPage extends StatelessWidget {
   const OzetDuzenPage({super.key});
@@ -8978,6 +9047,12 @@ class OzetDuzenPage extends StatelessWidget {
                 }),
             const SizedBox(width: 8),
             Expanded(child: Text(adlar[l[i].$1]!, style: TextStyle(fontWeight: FontWeight.w600, color: l[i].$2 ? null : grey))),
+            if (anahtar == 'ozetKart')
+              Builder(
+                  builder: (c) => IconButton(
+                      icon: Icon(kartRenkleri()[l[i].$1] == null ? Icons.palette_outlined : Icons.circle, color: kartRenkleri()[l[i].$1]),
+                      tooltip: 'Renk',
+                      onPressed: () => kartRengiSec(c, l[i].$1))),
             IconButton(icon: const Icon(Icons.arrow_upward), tooltip: 'Yukarı', onPressed: i == 0 ? null : () => tasi(i, -1)),
             IconButton(icon: const Icon(Icons.arrow_downward), tooltip: 'Aşağı', onPressed: i == l.length - 1 ? null : () => tasi(i, 1)),
           ]),
@@ -8994,6 +9069,7 @@ class OzetDuzenPage extends StatelessWidget {
                   onPressed: () {
                     S.ayar.remove('ozet');
                     S.ayar.remove('ozetKart');
+                    S.ayar.remove('kart_renk');
                     S.commit();
                   },
                   child: const Text('Sıfırla', style: TextStyle(color: Colors.white))),
