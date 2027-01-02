@@ -957,8 +957,8 @@ class Store extends ChangeNotifier {
 final S = Store();
 class AyNotifier extends ValueNotifier<int> {
   AyNotifier(super.value);
-  int? _yil; // null: otomatik (verisi olan en güncel yıl), 0: tüm yıllar
-  int get yil => _yil ?? (int.tryParse(S.year) ?? DateTime.now().year);
+  int? _yil; // null: içinde bulunulan yıl, 0: tüm yıllar
+  int get yil => _yil ?? DateTime.now().year;
   set yil(int v) {
     _yil = v;
     notifyListeners();
@@ -1476,7 +1476,8 @@ class _HomeState extends State<Home> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final due = S.bakimDurum.where((b) => b.durum == 'gec').toList();
       final gec = S.gecAlacak, ck = <R>[], bl = S.belgeUyari, sg = S.sozGelen;
-      if ((due.isNotEmpty || gec.isNotEmpty || ck.isNotEmpty || bl.isNotEmpty || sg.isNotEmpty) && mounted) {
+      final puanYok = uyariAcik('puantaj') && dunPuantajEksik(), girisYok = uyariAcik('giris') && dunGirisEksik();
+      if ((due.isNotEmpty || gec.isNotEmpty || ck.isNotEmpty || bl.isNotEmpty || sg.isNotEmpty || puanYok || girisYok) && mounted) {
         Widget h(String t) => Padding(padding: const EdgeInsets.only(top: 10, bottom: 2), child: Text(t, style: const TextStyle(fontWeight: FontWeight.w700)));
         showDialog(
             context: context,
@@ -1484,6 +1485,8 @@ class _HomeState extends State<Home> {
                   title: const Text('🔔 Hatırlatmalar'),
                   content: SingleChildScrollView(
                     child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      if (puanYok) h('Dünün (${dshow(dunIso())}) puantajı girilmedi'),
+                      if (girisYok) h('Dün (${dshow(dunIso())}) hiç iş veya gider girilmedi'),
                       if (gec.isNotEmpty) h('${S.alacakGun} günü geçen alacaklar (${gec.length} müşteri, ${tl(gec.fold<double>(0.0, (a, s) => a + s.kalan))})'),
                       for (final s in gec.take(5)) Text('• ${s.name} – ${tl(s.kalan)} (${daysSince(s.oldest)} gün)'),
                       if (sg.isNotEmpty) h('Ödeme sözü günü gelenler'),
@@ -1498,6 +1501,20 @@ class _HomeState extends State<Home> {
                   ),
                   actions: [
                     TextButton(onPressed: () => Navigator.pop(x), child: const Text('Sonra')),
+                    if (puanYok)
+                      TextButton(
+                          onPressed: () {
+                            Navigator.pop(x);
+                            setState(() => i = 7);
+                          },
+                          child: const Text('Puantaj')),
+                    if (girisYok)
+                      TextButton(
+                          onPressed: () {
+                            Navigator.pop(x);
+                            setState(() => i = 1);
+                          },
+                          child: const Text('İşler')),
                     if (gec.isNotEmpty || sg.isNotEmpty)
                       TextButton(
                           onPressed: () {
@@ -7547,6 +7564,8 @@ Widget uyariBannerlari() => Builder(builder: (c) {
       final cu = <R>[], bu = S.belgeUyari, sg = S.sozGelen;
       final ys = S.ayar['son_yedek'];
       return Column(children: [
+        if (uyariAcik('puantaj') && dunPuantajEksik()) _ban(Icons.event_available, red, 'Dünün (${dshow(dunIso())}) puantajı girilmedi. Girmek için dokunun.', () => goTab?.call(7)),
+        if (uyariAcik('giris') && dunGirisEksik()) _ban(Icons.edit_note, red, 'Dün (${dshow(dunIso())}) hiç iş veya gider girilmedi.', () => goTab?.call(1)),
         if (uyariAcik('sunum')) ...sunumBannerlari(c),
         ...mazotKayitBannerlari(c),
         if (cu.isNotEmpty) _ban(Icons.request_page, orange, '${cu.length} çek/senedin vadesi yaklaştı veya geçti (${tl(sum(cu, (r) => toD(r['tutar'])))}).', () => goTab?.call(8)),
@@ -9436,6 +9455,17 @@ Set<String> digerGizliler() => (S.ayar['diger_gizli'] ?? '').split(',').where((e
 
 bool digerGizli(String ad) => digerGizliler().contains(ad);
 
+String dunIso() {
+  final n = DateTime.now();
+  return DateTime(n.year, n.month, n.day - 1).toIso8601String().substring(0, 10);
+}
+
+// Personel kayıtlıysa ve dün için kimseye puantaj girilmemişse
+bool dunPuantajEksik() => S.personel.isNotEmpty && !S.puantaj.any((r) => r['tarih'] == dunIso());
+
+// Dün tarihli ne iş ne gider kaydı varsa (hiç kaydı olmayan yeni kurulumda uyarmaz)
+bool dunGirisEksik() => (S.isler.isNotEmpty || S.giderler.isNotEmpty) && !S.isler.any((r) => r['tarih'] == dunIso()) && !S.giderler.any((r) => r['tarih'] == dunIso());
+
 bool uyariAcik(String ad) => S.ayar['uy_$ad'] != '0';
 
 int get sunumGunu => (int.tryParse(S.ayar['sunum_gun'] ?? '') ?? 3).clamp(1, 28);
@@ -9447,7 +9477,7 @@ const anaRenkler = <int, String>{
 
 const uyariAdlari = <String, String>{
   'bakim': 'Bakım', 'alacak': 'Geciken alacak', 'belge': 'Makina belgeleri', 'not': 'Notlar',
-  'soz': 'Ödeme sözü', 'yedek': 'Yedek hatırlatma', 'sunum': 'Aylık / yıllık sunum',
+  'soz': 'Ödeme sözü', 'puantaj': 'Dünün puantajı girilmedi', 'giris': 'Dün iş veya gider girilmedi', 'yedek': 'Yedek hatırlatma', 'sunum': 'Aylık / yıllık sunum',
 };
 
 List<Widget> ekAyarlar(VoidCallback yenile) {
