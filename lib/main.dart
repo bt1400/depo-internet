@@ -305,8 +305,8 @@ class Store extends ChangeNotifier {
     return _pf = out;
   }
 
-  // ---- v10: çek/senet, belgeler, avans, ödeme sözü, PIN ----
-  List<R> cek = [], belge = [], avans = [];
+  // ---- v10: belgeler, avans, ödeme sözü, PIN ----
+  List<R> belge = [], avans = [];
   Map<String, String> soz = {};
   String get pin => ayar['pin'] ?? '';
 
@@ -329,7 +329,6 @@ class Store extends ChangeNotifier {
     return best ?? bestK;
   }
 
-  List<R> get cekUyari => cek.where((r) => (r['durum'] ?? 'bekliyor') == 'bekliyor' && gunKala(r['vade']) <= 7).toList();
   List<R> get belgeUyari => belge.where((r) => gunKala(r['bitis']) <= 30).toList();
   List<CStat> get sozGelen => cust.values.where((s) {
         final v = soz[norm(s.name)];
@@ -370,13 +369,15 @@ class Store extends ChangeNotifier {
     puantaj = lr('puantaj');
     puanTur = lr('puantur');
     if (puanTur.isEmpty) puanTur = defaultTurler();
-    cek = lr('cek');
     belge = lr('belge');
     avans = lr('avans');
     soz = lm('soz');
     cop = lr('cop');
     gecmis = lr('gecmis');
     notlar = lr('notlar');
+    // kaldırılan çek/senet kayıtlarının çöp kutusu ve geçmiş izleri
+    cop.removeWhere((c) => c['liste'] == 'cek');
+    gecmis.removeWhere((g) => g['liste'] == 'cek');
     for (final l in izlenen.values) {
       for (final r in l) {
         r['id'] ??= id();
@@ -385,10 +386,10 @@ class Store extends ChangeNotifier {
     _onceki = _kopya();
   }
 
-  String export() => jsonEncode({'isler': isler, 'giderler': giderler, 'mazot': mazot, 'musteriler': musteriler, 'makinalar': makinalar, 'bakim': bakim, 'telefon': telefon, 'foto': foto, 'ayar': ayar, 'gkat': gKat, 'mkat': mKat, 'renk': renk, 'gkatl': gKatList, 'mkatl': mKatList, 'isfoto': isFoto, 'personel': personel, 'puantaj': puantaj, 'puantur': puanTur, 'cek': cek, 'belge': belge, 'avans': avans, 'soz': soz, 'cop': cop, 'gecmis': gecmis, 'notlar': notlar});
+  String export() => jsonEncode({'isler': isler, 'giderler': giderler, 'mazot': mazot, 'musteriler': musteriler, 'makinalar': makinalar, 'bakim': bakim, 'telefon': telefon, 'foto': foto, 'ayar': ayar, 'gkat': gKat, 'mkat': mKat, 'renk': renk, 'gkatl': gKatList, 'mkatl': mKatList, 'isfoto': isFoto, 'personel': personel, 'puantaj': puantaj, 'puantur': puanTur, 'belge': belge, 'avans': avans, 'soz': soz, 'cop': cop, 'gecmis': gecmis, 'notlar': notlar});
 
   // Çöp kutusu ve geçmişin takip ettiği listeler
-  Map<String, List<R>> get izlenen => {'isler': isler, 'giderler': giderler, 'mazot': mazot, 'bakim': bakim, 'personel': personel, 'cek': cek, 'belge': belge, 'avans': avans, 'puantaj': puantaj, 'notlar': notlar};
+  Map<String, List<R>> get izlenen => {'isler': isler, 'giderler': giderler, 'mazot': mazot, 'bakim': bakim, 'personel': personel, 'belge': belge, 'avans': avans, 'puantaj': puantaj, 'notlar': notlar};
 
   Map<String, Map<String, R>> _kopya() => {
         for (final e in izlenen.entries) e.key: {for (final r in e.value) r['id'] ?? '': R.from(r)}
@@ -512,7 +513,7 @@ class Store extends ChangeNotifier {
   }
 
   Future<void> reset() => loadFrom('assets/excel_data.json');
-  // Tüm verileri sil: kayıtlar, müşteriler, makinalar, bakım, personel, çek ve fotoğraflar silinir; ayarlar (logo, PIN, firma adı) kalır
+  // Tüm verileri sil: kayıtlar, müşteriler, makinalar, bakım, personel ve fotoğraflar silinir; ayarlar (logo, PIN, firma adı) kalır
   Future<void> clearAll() async {
     final a = Map<String, String>.from(ayar);
     _parse('{"isler":[],"giderler":[],"mazot":[],"musteriler":[],"makinalar":[]}');
@@ -1476,9 +1477,9 @@ class _HomeState extends State<Home> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       pazarTatiliIsle();
       final due = S.bakimDurum.where((b) => b.durum == 'gec').toList();
-      final gec = S.gecAlacak, ck = <R>[], bl = S.belgeUyari, sg = S.sozGelen;
+      final gec = uyariAcik('acilis_alacak') ? S.gecAlacak : <CStat>[], bl = S.belgeUyari, sg = uyariAcik('soz') ? S.sozGelen : <CStat>[];
       final puanYok = uyariAcik('puantaj') && dunPuantajEksik(), girisYok = uyariAcik('giris') && dunGirisEksik();
-      if ((due.isNotEmpty || gec.isNotEmpty || ck.isNotEmpty || bl.isNotEmpty || sg.isNotEmpty || puanYok || girisYok) && mounted) {
+      if ((due.isNotEmpty || gec.isNotEmpty || bl.isNotEmpty || sg.isNotEmpty || puanYok || girisYok) && mounted) {
         Widget h(String t) => Padding(padding: const EdgeInsets.only(top: 10, bottom: 2), child: Text(t, style: const TextStyle(fontWeight: FontWeight.w700)));
         showDialog(
             context: context,
@@ -1492,8 +1493,6 @@ class _HomeState extends State<Home> {
                       for (final s in gec.take(5)) Text('• ${s.name} – ${tl(s.kalan)} (${daysSince(s.oldest)} gün)'),
                       if (sg.isNotEmpty) h('Ödeme sözü günü gelenler'),
                       for (final s in sg.take(5)) Text('• ${s.name} – ${tl(s.kalan)}'),
-                      if (ck.isNotEmpty) h('Vadesi yaklaşan / geçen çek-senetler'),
-                      for (final r in ck.take(5)) Text('• ${r['musteri'] ?? ''} ${tl(toD(r['tutar']))} – ${gunKala(r['vade']) < 0 ? '${-gunKala(r['vade'])} gün geçti' : '${gunKala(r['vade'])} gün kaldı'}'),
                       if (bl.isNotEmpty) h('Süresi dolan / dolmak üzere olan belgeler'),
                       for (final r in bl.take(5)) Text('• ${r['makina'] ?? ''} ${r['tur'] ?? ''} – ${gunKala(r['bitis']) < 0 ? 'süresi doldu' : '${gunKala(r['bitis'])} gün kaldı'}'),
                       if (due.isNotEmpty) h('Bakımı gelen araçlar'),
@@ -1523,13 +1522,6 @@ class _HomeState extends State<Home> {
                             push(context, const TahsilatPage());
                           },
                           child: const Text('Tahsilat')),
-                    if (ck.isNotEmpty)
-                      TextButton(
-                          onPressed: () {
-                            Navigator.pop(x);
-                            setState(() => i = 8);
-                          },
-                          child: const Text('Çekler')),
                     if (bl.isNotEmpty)
                       TextButton(
                           onPressed: () {
@@ -4649,7 +4641,7 @@ class _AyarState extends State<AyarPage> {
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Telefon bildirimleri'),
-          subtitle: Text(Nat.full ? 'Çek vadesi, belge bitişi, ödeme sözü, bakım ve geciken alacak gününde bildirim gelir' : 'Bu sürümde (temel) yok', style: const TextStyle(fontSize: 12)),
+          subtitle: Text(Nat.full ? 'Belge bitişi, ödeme sözü, bakım ve geciken alacak gününde bildirim gelir' : 'Bu sürümde (temel) yok', style: const TextStyle(fontSize: 12)),
           value: S.ayar['bildirim'] != '0' && Nat.full,
           onChanged: Nat.full
               ? (v) {
@@ -7564,14 +7556,13 @@ Widget _ban(IconData ic, Color col, String t, VoidCallback onTap) => Box(
     );
 
 Widget uyariBannerlari() => Builder(builder: (c) {
-      final cu = <R>[], bu = S.belgeUyari, sg = S.sozGelen;
+      final bu = S.belgeUyari, sg = S.sozGelen;
       final ys = S.ayar['son_yedek'];
       return Column(children: [
         if (uyariAcik('puantaj') && dunPuantajEksik()) _ban(Icons.event_available, red, 'Dünün (${dshow(dunIso())}) puantajı girilmedi. Girmek için dokunun.', () => goTab?.call(7)),
         if (uyariAcik('giris') && dunGirisEksik()) _ban(Icons.edit_note, red, 'Dün (${dshow(dunIso())}) hiç iş veya gider girilmedi.', () => goTab?.call(1)),
         if (uyariAcik('sunum')) ...sunumBannerlari(c),
         ...mazotKayitBannerlari(c),
-        if (cu.isNotEmpty) _ban(Icons.request_page, orange, '${cu.length} çek/senedin vadesi yaklaştı veya geçti (${tl(sum(cu, (r) => toD(r['tutar'])))}).', () => goTab?.call(8)),
         if (uyariAcik('belge') && bu.isNotEmpty) _ban(Icons.badge, red, '${bu.length} makina belgesinin (muayene, sigorta…) süresi dolmak üzere veya doldu.', () => push(c, const BelgePage())),
         if (uyariAcik('not') && S.notUyari.isNotEmpty) _ban(Icons.checklist, orange, '${S.notUyari.length} not: ${S.notUyari.take(3).map((r) => r['metin']).join(', ')}', () => push(c, const NotlarPage())),
         if (uyariAcik('soz') && sg.isNotEmpty) _ban(Icons.event_note, blue, '${sg.length} müşterinin ödeme sözü günü geldi.', () => push(c, const TahsilatPage())),
@@ -7594,117 +7585,6 @@ Future<void> sozDuzenle(BuildContext c, String name) async {
     S.soz[norm(name)] = '${(r['tarih'] ?? '').isEmpty ? todayIso() : r['tarih']}|${r['not'] ?? ''}';
   }
   S.commit();
-}
-
-// ---------------- Çek & Senet ----------------
-List<Fld> cekFl() => [
-      const Fld('tur', 'Tür', 's', ['cek=Çek', 'senet=Senet']),
-      Fld('musteri', 'Kimden (müşteri)', 'p', S.musteriler, true),
-      const Fld('tutar', 'Tutar (₺)', 'n'),
-      const Fld('vade', 'Vade tarihi', 'd'),
-      const Fld('banka', 'Banka / keşideci (ops.)'),
-      const Fld('no', 'Çek / senet no (ops.)'),
-      const Fld('durum', 'Durum', 's', ['bekliyor=Bekliyor', 'tahsil=Tahsil edildi', 'karsiliksiz=Karşılıksız']),
-      const Fld('aciklama', 'Açıklama', 'm'),
-    ];
-
-Future<void> cekTahsil(BuildContext c, R r) async {
-  final ad = (r['musteri'] ?? '').trim();
-  var hesaba = false;
-  if (ad.isNotEmpty) {
-    final ok = await showDialog<bool>(
-        context: c,
-        builder: (x) => AlertDialog(
-              title: const Text('Tahsil edildi'),
-              content: Text('${tl(toD(r['tutar']))} tutarı "$ad" hesabına tahsilat olarak da işlensin mi?'),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(x, false), child: const Text('Hayır, sadece durumu değiştir')),
-                FilledButton(onPressed: () => Navigator.pop(x, true), child: const Text('Evet, işle')),
-              ],
-            ));
-    if (ok == null) return;
-    hesaba = ok;
-  }
-  r['durum'] = 'tahsil';
-  if (hesaba) {
-    final id = S.id();
-    S.isler.add({'id': id, 'musteri': ad, 'tarih': todayIso(), 'alinan': f2(toD(r['tutar'])), 'aciklama': '${r['tur'] == 'senet' ? 'Senet' : 'Çek'} tahsili${(r['no'] ?? '').isEmpty ? '' : ' (no ${r['no']})'}'});
-    r['tahsilat_id'] = id;
-  }
-  S.commit();
-}
-
-class CekTab extends StatefulWidget {
-  const CekTab({super.key});
-  @override
-  State<CekTab> createState() => _CekState();
-}
-
-class _CekState extends State<CekTab> {
-  String f = 'bekliyor';
-
-  Widget _card(BuildContext c, R r) {
-    final d = r['durum'] ?? 'bekliyor';
-    final k = gunKala(r['vade']);
-    final col = d == 'tahsil' ? green : (d == 'karsiliksiz' ? red : (k < 0 ? red : (k <= 7 ? orange : grey)));
-    final lab = d == 'tahsil' ? 'Tahsil edildi' : (d == 'karsiliksiz' ? 'Karşılıksız' : (k < 0 ? '${-k} gün geçti' : (k == 0 ? 'Bugün' : '$k gün kaldı')));
-    return Box(
-      onTap: () => editRec(c, S.cek, 'çek/senet', cekFl(), rec: r),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Icon(r['tur'] == 'senet' ? Icons.description_outlined : Icons.receipt_long, color: inkNavy),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${r['tur'] == 'senet' ? 'Senet' : 'Çek'} · ${r['musteri'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
-              Text('Vade ${dshow(r['vade'])}${(r['banka'] ?? '').isEmpty ? '' : ' · ${r['banka']}'}${(r['no'] ?? '').isEmpty ? '' : ' · no ${r['no']}'}', style: const TextStyle(fontSize: 12, color: grey)),
-            ]),
-          ),
-          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [Text(tl(toD(r['tutar'])), style: const TextStyle(fontWeight: FontWeight.w800)), const SizedBox(height: 3), Pill(lab, col)]),
-        ]),
-        if (d == 'bekliyor')
-          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-            TextButton(
-                onPressed: () {
-                  r['durum'] = 'karsiliksiz';
-                  S.commit();
-                },
-                child: const Text('Karşılıksız', style: TextStyle(color: red))),
-            FilledButton.tonal(onPressed: () => cekTahsil(c, r), child: const Text('Tahsil edildi')),
-          ]),
-      ]),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-      listenable: S,
-      builder: (c, _) {
-        final bek = S.cek.where((r) => (r['durum'] ?? 'bekliyor') == 'bekliyor').toList();
-        final l = S.cek.where((r) => f == 'hepsi' || (r['durum'] ?? 'bekliyor') == f).toList()
-          ..sort((a, b) => f == 'bekliyor' ? (a['vade'] ?? '').compareTo(b['vade'] ?? '') : (b['vade'] ?? '').compareTo(a['vade'] ?? ''));
-        final yak = sum(bek.where((r) => gunKala(r['vade']) >= 0 && gunKala(r['vade']) <= 7), (r) => toD(r['tutar']));
-        final gec = sum(bek.where((r) => gunKala(r['vade']) < 0), (r) => toD(r['tutar']));
-        return Scaffold(
-          appBar: AppBar(title: const Text('Çek & Senet')),
-          body: Column(children: [
-            Padding(padding: const EdgeInsets.fromLTRB(12, 10, 12, 0), child: _sumRow([two(tl(sum(bek, (r) => toD(r['tutar']))), 'Bekleyen'), two(tl(yak), '7 gün içinde', ac: orange), two(tl(gec), 'Vadesi geçen', ac: red)])),
-            SizedBox(
-              height: 42,
-              child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), children: [
-                for (final e in const [['bekliyor', 'Bekleyen'], ['tahsil', 'Tahsil edilen'], ['karsiliksiz', 'Karşılıksız'], ['hepsi', 'Hepsi']])
-                  Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(e[1]), selected: f == e[0], onSelected: (_) => setState(() => f = e[0]))),
-              ]),
-            ),
-            Expanded(
-              child: l.isEmpty
-                  ? const Center(child: Padding(padding: EdgeInsets.all(32), child: Text('Kayıt yok. Sağ alttaki + ile çek veya senet ekleyin; vadesi yaklaşınca Özet\'te uyarı çıkar.', textAlign: TextAlign.center, style: TextStyle(color: grey))))
-                  : ListView(padding: const EdgeInsets.fromLTRB(12, 6, 12, 90), children: [for (final r in l) _card(c, r)]),
-            ),
-          ]),
-          floatingActionButton: FloatingActionButton(onPressed: () => editRec(c, S.cek, 'çek/senet', cekFl()), child: const Icon(Icons.add)),
-        );
-      });
 }
 
 // ---------------- Makina belgeleri ----------------
@@ -8049,12 +7929,6 @@ Future<void> bildirimleriPlanla() async {
     if (t != null) raw.add([t, ti, bo]);
   }
 
-  for (final r in <R>[]) {
-    final b = '${r['musteri'] ?? ''} · ${tl(toD(r['tutar']))}';
-    final tur = r['tur'] == 'senet' ? 'senet' : 'çek';
-    ekle(gun(r['vade'], back: 1), 'Yarın $tur vadesi', b);
-    ekle(gun(r['vade']), 'Bugün $tur vadesi', b);
-  }
   for (final r in S.belge) {
     final b = '${r['makina'] ?? ''} · ${r['tur'] ?? 'Belge'}';
     ekle(gun(r['bitis'], back: 30), 'Belge süresi 30 gün sonra doluyor', b);
@@ -8149,12 +8023,12 @@ class BulutSeridi extends StatelessWidget {
 }
 
 // ============================ ÇÖP KUTUSU / GEÇMİŞ / ARAMA ============================
-const listeAd = {'isler': 'İş / tahsilat', 'giderler': 'Gider', 'mazot': 'Mazot', 'bakim': 'Bakım', 'personel': 'Personel', 'cek': 'Çek / senet', 'belge': 'Belge', 'avans': 'Avans', 'puantaj': 'Puantaj', 'notlar': 'Not'};
+const listeAd = {'isler': 'İş / tahsilat', 'giderler': 'Gider', 'mazot': 'Mazot', 'bakim': 'Bakım', 'personel': 'Personel', 'belge': 'Belge', 'avans': 'Avans', 'puantaj': 'Puantaj', 'notlar': 'Not'};
 
 const alanAd = {
   'musteri': 'Müşteri', 'tarih': 'Tarih', 'makina': 'Makina', 'miktar': 'Saat / sefer', 'ucret': 'Birim ücret', 'alinan': 'Alınan', 'aciklama': 'Açıklama',
   'kalem': 'Kalem', 'tutar': 'Tutar', 'litre': 'Litre', 'tur': 'Tür', 'operator': 'Operatör', 'santiye': 'Şantiye', 'malzeme': 'Malzeme', 'kdv': 'KDV',
-  'kdv_oran': 'KDV oranı', 'ad': 'Ad', 'gorev': 'Görev', 'tel': 'Telefon', 'durum': 'Durum', 'vade': 'Vade', 'bitis': 'Bitiş', 'not': 'Not', 'kmak': 'Gider makinası', 'tip': 'Gider türü', 'mz': 'Mazot ödemesi', 'metin': 'Not', 'bitti': 'Tamamlandı', 'indirim': 'İndirim', 'fatura': 'Fatura (tamamı)', 'fatura_tutar': 'Faturalanan tutar', 'fatura_no': 'Fatura no', 'fatura_yok': 'Fatura kesilmeyecek', 'fatura_kdv': 'Faturada eklenen KDV'
+  'kdv_oran': 'KDV oranı', 'ad': 'Ad', 'gorev': 'Görev', 'tel': 'Telefon', 'bitis': 'Bitiş', 'not': 'Not', 'kmak': 'Gider makinası', 'tip': 'Gider türü', 'mz': 'Mazot ödemesi', 'metin': 'Not', 'bitti': 'Tamamlandı', 'indirim': 'İndirim', 'fatura': 'Fatura (tamamı)', 'fatura_tutar': 'Faturalanan tutar', 'fatura_no': 'Fatura no', 'fatura_yok': 'Fatura kesilmeyecek', 'fatura_kdv': 'Faturada eklenen KDV'
 };
 
 String kayitOzet(String liste, R r) {
@@ -9132,9 +9006,6 @@ class _GunSonuState extends State<GunSonuPage> {
     b.add('• Depoda şu an: ${f2(S.depo)} L');
 
     final v = <String>[];
-    for (final r in S.cek.where((r) => (r['durum'] ?? 'bekliyor') == 'bekliyor' && r['vade'] == yarin)) {
-      v.add('• ${r['tur'] == 'senet' ? 'Senet' : 'Çek'}: ${_ad(r, 'musteri', 'Belirsiz')} ${tl(toD(r['tutar']))}');
-    }
     for (final s in S.cust.values.where((s) => s.kalan > 0.5)) {
       final soz = S.soz[norm(s.name)] ?? '';
       if (soz.length >= 10 && soz.substring(0, 10) == yarin) v.add('• Ödeme sözü: ${s.name} (kalan ${tl(s.kalan)})');
@@ -9143,7 +9014,7 @@ class _GunSonuState extends State<GunSonuPage> {
       v.add('• Not: ${r['metin'] ?? ''}');
     }
     b.addAll(['', 'ERTESİ GÜN (${dshow(yarin)})']);
-    b.addAll(v.isEmpty ? ['• Kayıtlı vade, ödeme sözü veya not yok.'] : v);
+    b.addAll(v.isEmpty ? ['• Kayıtlı ödeme sözü veya not yok.'] : v);
     return b.join('\n');
   }
 
@@ -9598,6 +9469,14 @@ List<Widget> ekAyarlar(VoidCallback yenile) {
     ]),
     baslik('Yıllık veriler'),
     Builder(builder: (c) => OutlinedButton.icon(icon: const Icon(Icons.calendar_month), label: const Text('Yıllık veri ekle / sil'), onPressed: () => push(c, const YilVeriPage()))),
+    baslik('Açılış hatırlatma penceresi'),
+    SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        title: const Text('Geciken alacakları göster'),
+        subtitle: const Text('Kapalıysa uygulama açılırken geciken alacak uyarısı çıkmaz'),
+        value: uyariAcik('acilis_alacak'),
+        onChanged: (v) => kaydet('uy_acilis_alacak', v ? '1' : '0')),
     baslik('Özet ekranındaki uyarılar'),
     for (final e in uyariAdlari.entries)
       SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, title: Text(e.value), value: uyariAcik(e.key), onChanged: (v) => kaydet('uy_${e.key}', v ? '1' : '0')),
