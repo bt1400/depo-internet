@@ -9596,6 +9596,8 @@ List<Widget> ekAyarlar(VoidCallback yenile) {
                 if (d != null) kaydet('tatiller', {...tatilGunleri(), dstr(d)}.join(','));
               })),
     ]),
+    baslik('Yıllık veriler'),
+    Builder(builder: (c) => OutlinedButton.icon(icon: const Icon(Icons.calendar_month), label: const Text('Yıllık veri ekle / sil'), onPressed: () => push(c, const YilVeriPage()))),
     baslik('Özet ekranındaki uyarılar'),
     for (final e in uyariAdlari.entries)
       SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, title: Text(e.value), value: uyariAcik(e.key), onChanged: (v) => kaydet('uy_${e.key}', v ? '1' : '0')),
@@ -9688,6 +9690,127 @@ void devirGoster(BuildContext c) {
               ]),
             ),
             actions: [TextButton(onPressed: () => Navigator.pop(x), child: const Text('Kapat'))],
+          ));
+}
+
+// ============================ YILLIK VERİ EKLE / SİL ============================
+// Yalnızca tarihli kayıtlar: iş/tahsilat, gider, mazot, puantaj ve avans
+Map<String, List<R>> get _yilListeleri => {'isler': S.isler, 'giderler': S.giderler, 'mazot': S.mazot, 'puantaj': S.puantaj, 'avans': S.avans};
+const _yilAdlari = {'isler': 'İş ve tahsilat', 'giderler': 'Gider', 'mazot': 'Mazot', 'puantaj': 'Puantaj', 'avans': 'Avans'};
+
+Future<bool> _yilOnay(BuildContext c, String baslik, String metin) async =>
+    await showDialog<bool>(
+        context: c,
+        builder: (x) => AlertDialog(title: Text(baslik), content: SingleChildScrollView(child: Text(metin)), actions: [
+              TextButton(onPressed: () => Navigator.pop(x, false), child: const Text('Vazgeç')),
+              FilledButton(onPressed: () => Navigator.pop(x, true), child: const Text('Evet')),
+            ])) ==
+    true;
+
+Future<void> yilSil(BuildContext c, int y) async {
+  final sayi = [for (final e in _yilListeleri.entries) '${_yilAdlari[e.key]}: ${e.value.where((r) => yr(r) == y).length}'].join('\n');
+  if (!await _yilOnay(c, '$y yılı silinsin mi?', '$sayi\n\nÖnce tüm verilerin yedeği indirilecek. Devir, depo mazotu ve toplamlar değişir. Müşteri, makina ve personel adları silinmez.')) return;
+  if (!c.mounted) return;
+  try {
+    await shareBytes(utf8.encode(S.export()), 'yedek_${y}_silmeden_once_${todayIso()}.json');
+  } catch (e) {
+    if (c.mounted) msg(c, 'Yedek alınamadı, hiçbir şey silinmedi: $e');
+    return;
+  }
+  if (!c.mounted) return;
+  if (!await _yilOnay(c, 'Son onay', 'Yedek dosyasının indiğini kontrol edin. $y yılının kayıtları silinsin mi?')) return;
+  for (final l in _yilListeleri.values) {
+    l.removeWhere((r) => yr(r) == y);
+  }
+  S.commit();
+  if (c.mounted) msg(c, '$y yılının kayıtları silindi.');
+}
+
+// Yedek dosyasından yalnızca seçilen yılı ekler; var olan kayıtlar değiştirilmez
+Future<void> yilEkle(BuildContext c, int y) async {
+  try {
+    final t = await Nat.pickJson();
+    if (t == null || !c.mounted) return;
+    if (t.startsWith('XLSX64:')) {
+      msg(c, 'Yıllık ekleme için .json yedek dosyası seçin.');
+      return;
+    }
+    final j = jsonDecode(t) as Map<String, dynamic>;
+    List<R> oku(String k) => [
+          for (final m in (j[k] ?? []) as List) {for (final e in (m as Map).entries) '${e.key}': '${e.value ?? ''}'}
+        ];
+    final yeni = <String, List<R>>{};
+    for (final e in _yilListeleri.entries) {
+      // Aynı kimlikte ya da (kimliksiz eski yedekte) birebir aynı içerikte kayıt varsa eklenmez
+      String anahtar(R r) => e.key == 'puantaj' ? '${r['pid']}|${r['tarih']}' : ((r['id'] ?? '').isNotEmpty ? r['id']! : jsonEncode(r));
+      String icerik(R r) => jsonEncode({for (final k in r.keys.toList()..sort()) if (k != 'id') k: r[k]});
+      final var_ = {for (final r in e.value) anahtar(r), for (final r in e.value) icerik(r)};
+      yeni[e.key] = [
+        for (final r in oku(e.key))
+          if (yr(r) == y && !var_.contains(anahtar(r)) && !((r['id'] ?? '').isEmpty && var_.contains(icerik(r)))) r
+      ];
+    }
+    final toplam = yeni.values.fold<int>(0, (a, l) => a + l.length);
+    if (toplam == 0) {
+      msg(c, 'Dosyada $y yılına ait eklenecek yeni kayıt yok.');
+      return;
+    }
+    final sayi = [for (final e in yeni.entries) '${_yilAdlari[e.key]}: ${e.value.length}'].join('\n');
+    if (!await _yilOnay(c, '$y yılı eklensin mi?', '$sayi\n\nMevcut kayıtlar değiştirilmez.')) return;
+
+    // Eklenen kayıtların kullandığı adlar, personel ve gün türleri
+    for (final r in [...yeni['isler']!, ...yeni['mazot']!]) {
+      final m = (r['makina'] ?? '').trim(), mu = (r['musteri'] ?? '').trim();
+      if (m.isNotEmpty && !S.makinalar.any((x) => norm(x) == norm(m))) S.makinalar.add(m);
+      if (mu.isNotEmpty && !S.musteriler.any((x) => norm(x) == norm(mu))) S.musteriler.add(mu);
+    }
+    final kisiler = {for (final r in [...yeni['puantaj']!, ...yeni['avans']!]) r['pid']};
+    for (final p in oku('personel')) {
+      if (kisiler.contains(p['id']) && !S.personel.any((x) => x['id'] == p['id'])) S.personel.add(p);
+    }
+    for (final tur in oku('puantur')) {
+      if (yeni['puantaj']!.any((r) => r['tur'] == tur['id']) && S.turOf(tur['id']) == null) S.puanTur.add(tur);
+    }
+    for (final e in _yilListeleri.entries) {
+      e.value.addAll(yeni[e.key]!);
+    }
+    S.commit();
+    if (c.mounted) msg(c, '$toplam kayıt eklendi.');
+  } catch (_) {
+    if (c.mounted) msg(c, 'Dosya okunamadı. Uygulamadan alınmış bir .json yedek seçin.');
+  }
+}
+
+class YilVeriPage extends StatefulWidget {
+  const YilVeriPage({super.key});
+  @override
+  State<YilVeriPage> createState() => _YilVeriState();
+}
+
+class _YilVeriState extends State<YilVeriPage> {
+  int yil = DateTime.now().year - 1;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: S,
+      builder: (c, _) => Scaffold(
+            appBar: AppBar(title: const Text('Yıllık veri ekle / sil')),
+            body: ListView(padding: const EdgeInsets.all(16), children: [
+              DropdownButtonFormField<int>(
+                  initialValue: yil,
+                  decoration: const InputDecoration(labelText: 'Yıl'),
+                  items: [for (var y = 2020; y <= DateTime.now().year + 1; y++) DropdownMenuItem(value: y, child: Text('$y'))],
+                  onChanged: (v) => setState(() => yil = v ?? yil)),
+              const SizedBox(height: 12),
+              Box(child: Text([for (final e in _yilListeleri.entries) '${_yilAdlari[e.key]}: ${e.value.where((r) => yr(r) == yil).length} kayıt'].join('\n'))),
+              const SizedBox(height: 12),
+              FilledButton.icon(icon: const Icon(Icons.upload_file), label: Text('Yedekten $yil verilerini ekle'), onPressed: () => yilEkle(c, yil)),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                  icon: const Icon(Icons.delete_forever, color: red),
+                  label: Text('$yil verilerini sil', style: const TextStyle(color: red)),
+                  onPressed: () => yilSil(c, yil)),
+            ]),
           ));
 }
 
