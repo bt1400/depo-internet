@@ -6119,6 +6119,7 @@ class _PuanState extends State<PuantajTab> {
         final ay = aylik || op;
         return Scaffold(
           appBar: AppBar(title: const Text('Puantaj'), actions: [
+            IconButton(icon: const Icon(Icons.swap_vert), tooltip: 'Personeli sırala', onPressed: () => push(c, const PersonelSiraPage())),
             IconButton(icon: const Icon(Icons.tune), tooltip: 'Gün türleri (izin, rapor…)', onPressed: () => push(c, const TurPage())),
             IconButton(
                 icon: const Icon(Icons.ios_share),
@@ -9472,7 +9473,21 @@ bool get pazarTatil => S.ayar['pazar_tatil'] != '0';
 
 List<String> tatilGunleri() => (S.ayar['tatiller'] ?? '').split(',').where((e) => e.isNotEmpty).toList()..sort();
 
-bool tatilMi(String iso) => (pazarTatil && DateTime.parse(iso).weekday == DateTime.sunday) || tatilGunleri().contains(iso);
+// Sabit tarihli resmî tatiller (ay-gün). Yarım günler (arefe, 28 Ekim) tatil sayılmaz
+const sabitTatiller = ['01-01', '04-23', '05-01', '05-19', '07-15', '08-30', '10-29'];
+
+// Dinî bayramlar her yıl kayar: yeni yılın tarihleri buraya eklenir
+const dinBayramlari = [
+  '2027-03-09', '2027-03-10', '2027-03-11', // Ramazan Bayramı
+  '2027-05-16', '2027-05-17', '2027-05-18', '2027-05-19', // Kurban Bayramı
+];
+
+bool get resmiTatil => S.ayar['resmi_tatil'] != '0';
+
+bool tatilMi(String iso) =>
+    (pazarTatil && DateTime.parse(iso).weekday == DateTime.sunday) ||
+    (resmiTatil && (sabitTatiller.contains(iso.substring(5, 10)) || dinBayramlari.contains(iso))) ||
+    tatilGunleri().contains(iso);
 
 // Pazar günleri, işareti olmayan personele "Hafta tatili" yazılır. İşlenen pazar tekrar işlenmez,
 // böylece elle silinen veya değiştirilen işaret geri gelmez. İlk kullanımda yalnızca bu ayın pazarları işlenir.
@@ -9561,7 +9576,14 @@ List<Widget> ekAyarlar(VoidCallback yenile) {
           S.commit();
           yenile();
         }),
-    const Text('Bayram ve diğer tatiller (ertesi gün uyarı çıkmaz):', style: TextStyle(fontSize: 12, color: grey)),
+    SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        title: const Text('Resmî tatiller ve dinî bayramlar'),
+        subtitle: const Text('Ertesi gün uyarı çıkmaz. Dinî bayram tarihleri yalnızca 2027 için kayıtlı'),
+        value: resmiTatil,
+        onChanged: (v) => kaydet('resmi_tatil', v ? '1' : '0')),
+    const Text('Diğer tatil günleri (ertesi gün uyarı çıkmaz):', style: TextStyle(fontSize: 12, color: grey)),
     Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
       for (final g in tatilGunleri()) InputChip(label: Text(dshow(g)), onDeleted: () => kaydet('tatiller', tatilGunleri().where((x) => x != g).join(','))),
       Builder(
@@ -9587,5 +9609,36 @@ List<Widget> ekAyarlar(VoidCallback yenile) {
       ]),
     ),
   ];
+}
+
+// ============================ PERSONEL SIRALAMA ============================
+class PersonelSiraPage extends StatelessWidget {
+  const PersonelSiraPage({super.key});
+
+  void _tasi(int i, int yon) {
+    final p = S.personel.removeAt(i);
+    S.personel.insert(i + yon, p);
+    S.commit();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: S,
+      builder: (c, _) => Scaffold(
+            appBar: AppBar(title: const Text('Personeli sırala')),
+            body: ListView(padding: const EdgeInsets.all(12), children: [
+              if (S.personel.isEmpty) const Text('Henüz personel yok.', textAlign: TextAlign.center),
+              for (var i = 0; i < S.personel.length; i++)
+                Box(
+                  pad: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  bottom: 6,
+                  child: Row(children: [
+                    Expanded(child: Text(S.personel[i]['ad'] ?? '', style: const TextStyle(fontWeight: FontWeight.w700))),
+                    IconButton(icon: const Icon(Icons.arrow_upward), tooltip: 'Yukarı', onPressed: i == 0 ? null : () => _tasi(i, -1)),
+                    IconButton(icon: const Icon(Icons.arrow_downward), tooltip: 'Aşağı', onPressed: i == S.personel.length - 1 ? null : () => _tasi(i, 1)),
+                  ]),
+                ),
+            ]),
+          ));
 }
 
