@@ -1,6 +1,9 @@
-// WEB (PWA) SÜRÜMÜ: dosyadan yedek yükleme var; bildirim, parmak izi, konum ve yazıcı yok.
+// WEB (PWA) SÜRÜMÜ: dosyadan yedek yükleme ve tarayıcıdan konum var; bildirim, parmak izi ve yazıcı yok.
+import 'dart:async';
 import 'dart:convert';
+import 'dart:js_interop';
 import 'package:file_selector/file_selector.dart' as fs;
+import 'package:web/web.dart' as web;
 
 class NotifItem {
   final int id;
@@ -20,7 +23,29 @@ class Nat {
   static Future<void> reschedule(List<NotifItem> items) async {}
   static Future<bool> bioAvailable() async => false;
   static Future<bool> bioAuth(String reason) async => false;
-  static Future<List<double>?> location() async => null;
+  // Tarayıcı ilk seferde konum izni ister; izin yoksa veya alınamazsa null döner
+  static Future<List<double>?> location() async {
+    final c = Completer<List<double>?>();
+    void bitir(List<double>? v) {
+      if (!c.isCompleted) c.complete(v);
+    }
+
+    try {
+      web.window.navigator.geolocation.getCurrentPosition(
+        ((web.GeolocationPosition p) {
+          bitir([p.coords.latitude.toDouble(), p.coords.longitude.toDouble()]);
+        }).toJS,
+        ((web.GeolocationPositionError e) {
+          bitir(null);
+        }).toJS,
+        web.PositionOptions(enableHighAccuracy: true, timeout: 15000, maximumAge: 0),
+      );
+    } catch (_) {
+      bitir(null);
+    }
+    // İzin penceresi yanıtsız kalırsa beklemede kalmasın
+    return c.future.timeout(const Duration(seconds: 40), onTimeout: () => null);
+  }
   static Future<String?> pickJson() async {
     try {
       final f = await fs.openFile();
