@@ -1474,6 +1474,7 @@ class _HomeState extends State<Home> {
     super.initState();
     goTab = (v) => setState(() => i = v);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      pazarTatiliIsle();
       final due = S.bakimDurum.where((b) => b.durum == 'gec').toList();
       final gec = S.gecAlacak, ck = <R>[], bl = S.belgeUyari, sg = S.sozGelen;
       final puanYok = uyariAcik('puantaj') && dunPuantajEksik(), girisYok = uyariAcik('giris') && dunGirisEksik();
@@ -9461,10 +9462,37 @@ String dunIso() {
 }
 
 // Personel kayıtlıysa ve dün için kimseye puantaj girilmemişse
-bool dunPuantajEksik() => S.personel.isNotEmpty && !S.puantaj.any((r) => r['tarih'] == dunIso());
+bool dunPuantajEksik() => !tatilMi(dunIso()) && S.personel.isNotEmpty && !S.puantaj.any((r) => r['tarih'] == dunIso());
 
 // Dün tarihli ne iş ne gider kaydı varsa (hiç kaydı olmayan yeni kurulumda uyarmaz)
-bool dunGirisEksik() => (S.isler.isNotEmpty || S.giderler.isNotEmpty) && !S.isler.any((r) => r['tarih'] == dunIso()) && !S.giderler.any((r) => r['tarih'] == dunIso());
+bool dunGirisEksik() => !tatilMi(dunIso()) && (S.isler.isNotEmpty || S.giderler.isNotEmpty) && !S.isler.any((r) => r['tarih'] == dunIso()) && !S.giderler.any((r) => r['tarih'] == dunIso());
+
+// ---- Tatil günleri ----
+bool get pazarTatil => S.ayar['pazar_tatil'] != '0';
+
+List<String> tatilGunleri() => (S.ayar['tatiller'] ?? '').split(',').where((e) => e.isNotEmpty).toList()..sort();
+
+bool tatilMi(String iso) => (pazarTatil && DateTime.parse(iso).weekday == DateTime.sunday) || tatilGunleri().contains(iso);
+
+// Pazar günleri, işareti olmayan personele "Hafta tatili" yazılır. İşlenen pazar tekrar işlenmez,
+// böylece elle silinen veya değiştirilen işaret geri gelmez. İlk kullanımda yalnızca bu ayın pazarları işlenir.
+void pazarTatiliIsle() {
+  if (!pazarTatil || S.personel.isEmpty || S.turOf('t') == null) return;
+  final n = DateTime.now();
+  final ayBasi = dstr(DateTime(n.year, n.month, 1));
+  final son = S.ayar['pazar_son'] ?? '';
+  var degisti = false;
+  for (var d = DateTime(n.year, n.month, 1); !d.isAfter(n); d = DateTime(d.year, d.month, d.day + 1)) {
+    final iso = dstr(d);
+    if (d.weekday != DateTime.sunday || iso.compareTo(son) <= 0 || iso.compareTo(ayBasi) < 0) continue;
+    for (final p in S.personel) {
+      if (S.markOf(p['id']!, iso) == null) setMark(p['id']!, iso, 't', commit: false);
+    }
+    S.ayar['pazar_son'] = iso;
+    degisti = true;
+  }
+  if (degisti) S.commit();
+}
 
 bool uyariAcik(String ad) => S.ayar['uy_$ad'] != '0';
 
@@ -9520,6 +9548,31 @@ List<Widget> ekAyarlar(VoidCallback yenile) {
             if (!v) l.add(e.key);
             kaydet('diger_gizli', l.join(','));
           }),
+    baslik('Tatil günleri'),
+    SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        title: const Text('Pazar günleri hafta tatili'),
+        subtitle: const Text('Puantaja otomatik ücretli "Hafta tatili" yazılır, ertesi gün uyarı çıkmaz'),
+        value: pazarTatil,
+        onChanged: (v) {
+          S.ayar['pazar_tatil'] = v ? '1' : '0';
+          if (v) pazarTatiliIsle();
+          S.commit();
+          yenile();
+        }),
+    const Text('Bayram ve diğer tatiller (ertesi gün uyarı çıkmaz):', style: TextStyle(fontSize: 12, color: grey)),
+    Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      for (final g in tatilGunleri()) InputChip(label: Text(dshow(g)), onDeleted: () => kaydet('tatiller', tatilGunleri().where((x) => x != g).join(','))),
+      Builder(
+          builder: (c) => ActionChip(
+              avatar: const Icon(Icons.add, size: 18),
+              label: const Text('Tatil günü ekle'),
+              onPressed: () async {
+                final d = await showDatePicker(context: c, initialDate: DateTime.now(), firstDate: DateTime(2025), lastDate: DateTime(2036));
+                if (d != null) kaydet('tatiller', {...tatilGunleri(), dstr(d)}.join(','));
+              })),
+    ]),
     baslik('Özet ekranındaki uyarılar'),
     for (final e in uyariAdlari.entries)
       SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, title: Text(e.value), value: uyariAcik(e.key), onChanged: (v) => kaydet('uy_${e.key}', v ? '1' : '0')),
