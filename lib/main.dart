@@ -7438,7 +7438,7 @@ String _yedekSheet(int y) {
   return b.toString();
 }
 
-List<int> yedekXlsx() {
+List<int> yedekXlsx([int? tekYil]) {
   final yil = <int>{};
   for (final l in [S.isler, S.giderler, S.mazot]) {
     for (final r in l) {
@@ -7447,7 +7447,7 @@ List<int> yedekXlsx() {
     }
   }
   if (yil.isEmpty) yil.add(DateTime.now().year);
-  final ys = yil.toList()..sort();
+  final ys = tekYil != null ? [tekYil] : (yil.toList()..sort());
   final ct = StringBuffer('$_xh<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>');
   final wb = StringBuffer('$_xh<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>');
   final rel = StringBuffer('$_xh<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">');
@@ -9732,7 +9732,7 @@ Future<void> yilEkle(BuildContext c, int y) async {
     final t = await Nat.pickJson();
     if (t == null || !c.mounted) return;
     if (t.startsWith('XLSX64:')) {
-      msg(c, 'Yıllık ekleme için .json yedek dosyası seçin.');
+      await yilExcelEkle(c, y, t.substring(7));
       return;
     }
     final j = jsonDecode(t) as Map<String, dynamic>;
@@ -9777,7 +9777,7 @@ Future<void> yilEkle(BuildContext c, int y) async {
     S.commit();
     if (c.mounted) msg(c, '$toplam kayıt eklendi.');
   } catch (_) {
-    if (c.mounted) msg(c, 'Dosya okunamadı. Uygulamadan alınmış bir .json yedek seçin.');
+    if (c.mounted) msg(c, 'Dosya okunamadı. Uygulamadan alınmış bir .json veya .xlsx yedek seçin.');
   }
 }
 
@@ -9806,11 +9806,48 @@ class _YilVeriState extends State<YilVeriPage> {
               const SizedBox(height: 12),
               FilledButton.icon(icon: const Icon(Icons.upload_file), label: Text('Yedekten $yil verilerini ekle'), onPressed: () => yilEkle(c, yil)),
               const SizedBox(height: 10),
+              OutlinedButton.icon(icon: const Icon(Icons.table_view), label: Text('$yil verilerini Excel olarak yedekle'), onPressed: () => yilExcelYedek(c, yil)),
+              const SizedBox(height: 10),
               OutlinedButton.icon(
                   icon: const Icon(Icons.delete_forever, color: red),
                   label: Text('$yil verilerini sil', style: const TextStyle(color: red)),
                   onPressed: () => yilSil(c, yil)),
             ]),
           ));
+}
+
+Future<void> yilExcelYedek(BuildContext c, int y) async {
+  if (![...S.isler, ...S.giderler, ...S.mazot].any((r) => yr(r) == y)) {
+    msg(c, '$y yılında Excel\'e yazılacak iş, gider veya mazot kaydı yok.');
+    return;
+  }
+  try {
+    final p = await shareBytes(yedekXlsx(y), 'is_takip_${y}_excel_yedek_${todayIso()}.xlsx');
+    if (p != null && c.mounted) msg(c, 'Excel yedeği kaydedildi: $p');
+  } catch (e) {
+    if (c.mounted) msg(c, 'Hata: $e');
+  }
+}
+
+// Excel'den yalnızca seçilen yılın iş, gider ve mazot kayıtlarını ekler
+Future<void> yilExcelEkle(BuildContext c, int y, String b64) async {
+  final d = excelOku(base64Decode(b64));
+  String sig(R r) => [r['tarih'], norm(r['musteri'] ?? r['kalem'] ?? ''), norm(r['makina'] ?? ''), r['miktar'], r['ucret'], r['alinan'], r['tutar'], r['litre'], r['tur']].join('|');
+  final ex = <String>{...S.isler.map(sig), ...S.giderler.map(sig), ...S.mazot.map(sig)};
+  List<R> sec(List<R> l) => l.where((r) => yr(r) == y && !ex.contains(sig(r))).toList();
+  final a = sec(d.isler), b = sec(d.giderler), m = sec(d.mazot);
+  if (a.isEmpty && b.isEmpty && m.isEmpty) {
+    msg(c, 'Excel dosyasında $y yılına ait eklenecek yeni kayıt bulunamadı.');
+    return;
+  }
+  if (!await _yilOnay(c, '$y yılı eklensin mi?', 'İş ve tahsilat: ${a.length}\nGider: ${b.length}\nMazot: ${m.length}\n\nMevcut kayıtlar değiştirilmez.')) return;
+  S.isler.addAll(a);
+  S.giderler.addAll(b);
+  S.mazot.addAll(m);
+  for (final r in [...a, ...m]) {
+    S.ensure(r);
+  }
+  S.commit();
+  if (c.mounted) msg(c, '${a.length + b.length + m.length} kayıt eklendi.');
 }
 
