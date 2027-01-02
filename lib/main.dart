@@ -1491,6 +1491,7 @@ class App extends StatelessWidget {
               child: Stack(alignment: Alignment.topLeft, children: [
                 Positioned.fill(child: inner),
                 if (isik) const Positioned.fill(child: IgnorePointer(child: EdgeGlow())),
+                const Positioned.fill(key: ValueKey('acilis'), child: AcilisEkrani()),
               ]),
             );
           },
@@ -1628,7 +1629,7 @@ class _HomeState extends State<Home> {
     return InkWell(
       onTap: () => sira == -1 ? _diger(c) : setState(() => i = sira),
       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Badge(isLabelVisible: cnt > 0, label: Text('$cnt'), child: Icon(on ? it[2] as IconData : it[1] as IconData, color: on ? inkNavy : grey, shadows: on && neonAcik ? [Shadow(color: amber, blurRadius: 14)] : null)),
+        Badge(isLabelVisible: cnt > 0, label: Text('$cnt'), child: Icon(on ? it[2] as IconData : it[1] as IconData, color: on ? inkNavy : grey, shadows: on && neonAcik ? [Shadow(color: neonRenk(amber), blurRadius: 7.0 * neonGuc)] : null)),
         const SizedBox(height: 3),
         Text(it[3] as String, maxLines: 1, style: TextStyle(fontSize: 11, fontWeight: on ? FontWeight.w700 : FontWeight.w500, color: on ? inkNavy : grey)),
         Container(margin: const EdgeInsets.only(top: 3), height: 3, width: on ? 22 : 0, decoration: BoxDecoration(color: amber, borderRadius: BorderRadius.circular(2), boxShadow: on ? neonGlow(c, amber) : null)),
@@ -1780,7 +1781,7 @@ class StatCard extends StatelessWidget {
             boxShadow: neonGlow(context, isik),
             color: ozel == null ? cardC(context) : Color.alphaBlend(ozel.withValues(alpha: 0.14), cardC(context)),
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: neonAcik ? isik : ozel ?? lineC(context), width: neonAcik ? 1.4 : 1)),
+            border: Border.all(color: neonAcik ? neonRenk(isik) : ozel ?? lineC(context), width: neonAcik ? 1.4 : 1)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
           Row(children: [
             if (icon != null) Icon(icon, size: 15, color: color ?? grey),
@@ -1796,15 +1797,25 @@ class StatCard extends StatelessWidget {
 }
 
 // ---- Neon ışık (Ayarlar'dan kapatılabilir) ----
-bool get neonAcik => S.ayar['neon'] != '0';
+// Şiddet: 0 kapalı, 1 az, 2 orta, 3 güçlü (eski aç/kapat ayarı da geçerli)
+int get neonGuc => int.tryParse(S.ayar['neon_guc'] ?? '') ?? (S.ayar['neon'] == '0' ? 0 : 2);
+bool get neonAcik => neonGuc > 0;
+
+// Tek neon rengi seçilmişse o, yoksa öğenin kendi rengi
+Color neonRenk(Color renk) {
+  final k = int.tryParse(S.ayar['neon_renk'] ?? '');
+  return k == null ? renk : Color(k);
+}
 
 // Koyu temada daha belirgin, açık temada hafif
 List<BoxShadow> neonGlow(BuildContext c, Color renk) {
   if (!neonAcik) return const [];
   final d = isDark(c);
+  final r = neonRenk(renk);
+  final g = const [0.0, 0.55, 1.0, 1.7][neonGuc.clamp(0, 3)];
   return [
-    BoxShadow(color: renk.withValues(alpha: d ? 0.55 : 0.38), blurRadius: 9, spreadRadius: 0.5),
-    BoxShadow(color: renk.withValues(alpha: d ? 0.25 : 0.16), blurRadius: 22, spreadRadius: 1),
+    BoxShadow(color: r.withValues(alpha: ((d ? 0.55 : 0.38) * g).clamp(0.0, 1.0)), blurRadius: 9 * g, spreadRadius: 0.5),
+    BoxShadow(color: r.withValues(alpha: ((d ? 0.25 : 0.16) * g).clamp(0.0, 1.0)), blurRadius: 22 * g, spreadRadius: 1),
   ];
 }
 
@@ -4189,7 +4200,7 @@ class OzetTab extends StatelessWidget {
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               clipBehavior: Clip.none,
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: (MediaQuery.of(c).size.width ~/ 320).clamp(2, 6), mainAxisSpacing: 10, crossAxisSpacing: 10, mainAxisExtent: 118 * yaziK),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: kutuSutun(MediaQuery.of(c).size.width), mainAxisSpacing: 10, crossAxisSpacing: 10, mainAxisExtent: 118 * yaziK),
               children: kartSirala({
                 'isToplam': StatCard('Toplam iş (borç)', tl(borcT), icon: Icons.work_outline, trend: chg(borcT, pBorc), trendLabel: trLbl),
                 'alinan': StatCard('Alınan', tl(alinan), color: green, icon: Icons.south_west, trend: chg(alinan, pAl), trendLabel: trLbl),
@@ -4757,17 +4768,7 @@ class _AyarState extends State<AyarPage> {
             setState(() {});
           },
         ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Neon ışık'),
-          subtitle: const Text('Özet kutuları, uyarılar, üst bant ve alt menüde parlama', style: TextStyle(fontSize: 12)),
-          value: neonAcik,
-          onChanged: (v) {
-            S.ayar['neon'] = v ? '1' : '0';
-            S.commit();
-            setState(() {});
-          },
-        ),
+        ...gorunumAyarlari(() => setState(() {})),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Işık efektleri'),
@@ -9892,5 +9893,153 @@ Future<void> yilExcelEkle(BuildContext c, int y, String b64) async {
   }
   S.commit();
   if (c.mounted) msg(c, '${a.length + b.length + m.length} kayıt eklendi.');
+}
+
+// ============================ GÖRÜNÜM ============================
+int kutuSutun(double genislik) {
+  switch (S.ayar['kutu']) {
+    case 'kucuk':
+      return (genislik ~/ 200).clamp(3, 8);
+    case 'buyuk':
+      return (genislik ~/ 640).clamp(1, 4);
+    default:
+      return (genislik ~/ 320).clamp(2, 6);
+  }
+}
+
+// ad -> (ana renk, açık/koyu, neon şiddeti)
+const hazirTemalar = <String, (int, String, int)>{
+  'Klasik': (varsayilanRenk, 'sistem', 2),
+  'Gece mavisi': (0xFF2563EB, 'koyu', 3),
+  'Şantiye sarısı': (0xFFCA8A04, 'koyu', 2),
+  'Orman yeşili': (0xFF15803D, 'koyu', 1),
+  'Sade beyaz': (0xFF475569, 'acik', 0),
+};
+
+void temaUygula((int, String, int) t) {
+  S.ayar['ana_renk'] = '${t.$1}';
+  S.ayar['tema'] = t.$2;
+  S.ayar['neon_guc'] = '${t.$3}';
+  // Tema bütün görünsün diye tek tek seçilen renkler temizlenir
+  S.ayar.remove('neon_renk');
+  S.ayar.remove('kart_renk');
+  S.commit();
+}
+
+List<Widget> gorunumAyarlari(VoidCallback yenile) {
+  void kaydet(String k, String? v) {
+    if (v == null) {
+      S.ayar.remove(k);
+    } else {
+      S.ayar[k] = v;
+    }
+    S.commit();
+    yenile();
+  }
+
+  Widget baslik(String t) => Padding(padding: const EdgeInsets.only(top: 14, bottom: 6), child: Text(t, style: const TextStyle(fontWeight: FontWeight.w700)));
+  final neonK = int.tryParse(S.ayar['neon_renk'] ?? '');
+  return [
+    baslik('Hazır temalar'),
+    Wrap(spacing: 8, runSpacing: 6, children: [
+      for (final e in hazirTemalar.entries)
+        ActionChip(
+            avatar: CircleAvatar(backgroundColor: Color(e.value.$1)),
+            label: Text(e.key),
+            onPressed: () {
+              temaUygula(e.value);
+              yenile();
+            }),
+    ]),
+    const Text('Tema seçmek tek tek verdiğiniz kutu renklerini sıfırlar.', style: TextStyle(fontSize: 12, color: grey)),
+    baslik('Neon şiddeti'),
+    Wrap(spacing: 8, children: [
+      for (final e in const [[0, 'Kapalı'], [1, 'Az'], [2, 'Orta'], [3, 'Güçlü']])
+        ChoiceChip(label: Text(e[1] as String), selected: neonGuc == e[0], onSelected: (_) => kaydet('neon_guc', '${e[0]}')),
+    ]),
+    baslik('Neon rengi'),
+    Wrap(spacing: 8, runSpacing: 6, children: [
+      ChoiceChip(label: const Text('Kutunun rengi'), selected: neonK == null, onSelected: (_) => kaydet('neon_renk', null)),
+      for (final e in kutuRenkleri.entries)
+        ChoiceChip(avatar: CircleAvatar(backgroundColor: Color(e.key)), showCheckmark: false, label: Text(e.value), selected: neonK == e.key, onSelected: (_) => kaydet('neon_renk', '${e.key}')),
+    ]),
+    baslik('Özet kutu boyutu'),
+    Wrap(spacing: 8, children: [
+      for (final e in const [['kucuk', 'Küçük'], ['orta', 'Orta'], ['buyuk', 'Büyük']])
+        ChoiceChip(label: Text(e[1]), selected: (S.ayar['kutu'] ?? 'orta') == e[0], onSelected: (_) => kaydet('kutu', e[0])),
+    ]),
+    SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Açılış ekranı'),
+        subtitle: const Text('Uygulama açılırken logo ve firma adı gösterilir', style: TextStyle(fontSize: 12)),
+        value: S.ayar['acilis_ekrani'] != '0',
+        onChanged: (v) => kaydet('acilis_ekrani', v ? '1' : '0')),
+  ];
+}
+
+// ============================ AÇILIŞ EKRANI ============================
+bool _acilisBitti = false; // oturumda bir kez gösterilir
+
+class AcilisEkrani extends StatefulWidget {
+  const AcilisEkrani({super.key});
+  @override
+  State<AcilisEkrani> createState() => _AcilisEkraniState();
+}
+
+class _AcilisEkraniState extends State<AcilisEkrani> {
+  late bool goster = !_acilisBitti && S.ayar['acilis_ekrani'] != '0';
+  bool soluyor = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _acilisBitti = true;
+    if (goster) {
+      Future.delayed(const Duration(milliseconds: 1500), () {
+        if (mounted) setState(() => soluyor = true);
+      });
+    }
+  }
+
+  Widget _logo() {
+    final p = S.ayar['logo'];
+    if (p != null && p.isNotEmpty && photoExists(p)) return Image(image: photoProvider(p)!, width: 200, height: 160, fit: BoxFit.contain);
+    if (S.ayar['logo_yok'] == '1') return const SizedBox();
+    return Image.asset('assets/logo.png', width: 200, height: 160, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const SizedBox());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!goster) return const SizedBox.shrink();
+    final firma = (S.ayar['firma'] ?? '').trim();
+    return AnimatedOpacity(
+      opacity: soluyor ? 0 : 1,
+      duration: const Duration(milliseconds: 350),
+      onEnd: () {
+        if (soluyor && mounted) setState(() => goster = false);
+      },
+      child: GestureDetector(
+        onTap: () => setState(() => soluyor = true), // dokununca geçilir
+        child: Material(
+          color: const Color(0xFF0C0C0E),
+          child: Center(
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: 1),
+              duration: const Duration(milliseconds: 800),
+              curve: Curves.easeOutCubic,
+              builder: (c, v, child) => Opacity(opacity: v, child: Transform.scale(scale: 0.85 + 0.15 * v, child: child)),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                _logo(),
+                const SizedBox(height: 18),
+                Text(firma.isEmpty ? 'İş Takip' : firma,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800, shadows: [Shadow(color: neonRenk(amber), blurRadius: 18)])),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
